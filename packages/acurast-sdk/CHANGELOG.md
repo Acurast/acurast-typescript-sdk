@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.6.1
+
+### Fixed
+
+- **Env var encryption for about 1 in 256 processors** — the ECDH shared secret lost its leading zero byte when it started with `0x00`, so the SDK derived a different AES key than the processor. The processor could not decrypt the env values (`BAD_DECRYPT`) and every execution on it failed. The secret is now always padded to 32 bytes. Env values already written for an affected processor stay unreadable and must be set again with this version.
+- `editScript` sends the full `ipfs://` URL. It used to strip the prefix, and the chain rejected every update with `InvalidScriptValue`.
+- `transferEditor` passes the new editor as the plain address (or `null` to clear it). The `{ Some: address }` form could not be encoded and threw `Unknown type passed to AccountId constructor`.
+
+### Changed
+
+- `editScript` and `transferEditor` accept an `AcurastSigner` (keypair or injected wallet signer) instead of only a `KeyringPair`.
+
 ## 1.6.0
 
 ### Added
