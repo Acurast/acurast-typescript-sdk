@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.1
+
+### Fixed
+
+- **Env var encryption for about 1 in 256 processors** — the ECDH shared secret lost its leading zero byte when it started with `0x00`, so the SDK derived a different AES key than the processor. The processor could not decrypt the env values (`BAD_DECRYPT`) and every execution on it failed. The secret is now always padded to 32 bytes. Env values already written for an affected processor stay unreadable and must be set again with this version.
+
 ## 1.6.0
 
 ### Added
