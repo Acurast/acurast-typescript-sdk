@@ -52,6 +52,7 @@ export { jobIdFromChainJson, listAssignedProcessorAddressesForJob } from './assi
 export { AcurastService, ACURAST_DECIMALS } from './acurast-service.js'
 export type { UnsubEvent, EventSub } from './acurast-service.js'
 export { JobEnvironmentService } from './env-encryption.js'
+export { JobEnvironmentCrypto } from './env-crypto.js'
 export { getProcessorEncryptionKey, sameJobIds } from './env-utils.js'
 export { setEnvVars } from './set-env-vars.js'
 export type { SetEnvVarsOptions } from './set-env-vars.js'
