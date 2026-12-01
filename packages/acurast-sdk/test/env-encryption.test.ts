@@ -60,7 +60,10 @@ function processorSideKey(v: (typeof VECTORS)[number]): Buffer {
   const publicKeys = [consumerPublicKey, Buffer.from(v.processorPublicKey, 'hex')].sort((a, b) =>
     a.length !== b.length ? a.length - b.length : Buffer.compare(a, b),
   )
-  const info = Buffer.concat([Buffer.from(`ECDH ${v.label} AES-256-GCM-SIV`, 'utf-8'), ...publicKeys])
+  const info = Buffer.concat([
+    Buffer.from(`ECDH ${v.label} AES-256-GCM-SIV`, 'utf-8'),
+    ...publicKeys,
+  ])
 
   return Buffer.from(crypto.hkdfSync('sha256', secret, Buffer.alloc(16), info, 32))
 }
