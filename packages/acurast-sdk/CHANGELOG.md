@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.6.1
+
+### Fixed
+
+- `editScript` sends the full `ipfs://` URL. It used to strip the prefix, and the chain rejected every update with `InvalidScriptValue`.
+- `transferEditor` passes the new editor as the plain address (or `null` to clear it). The `{ Some: address }` form could not be encoded and threw `Unknown type passed to AccountId constructor`.
+
+### Changed
+
+- `editScript` and `transferEditor` accept an `AcurastSigner` (keypair or injected wallet signer) instead of only a `KeyringPair`.
+
 ## 1.6.0
 
 ### Added
