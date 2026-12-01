@@ -1,14 +1,14 @@
 import '@polkadot/api-augment'
 import type { ApiPromise } from '@polkadot/api'
-import type { KeyringPair } from '@polkadot/keyring/types'
 import type { MultiOrigin } from '../types/project.js'
+import type { AcurastSigner } from './signer.js'
 import { type TransactionQueue, getDefaultQueue } from './tx-queue.js'
 
 /**
  * Updates the script of a mutable deployment.
  *
  * @param api Connected ApiPromise
- * @param injector Signer keypair
+ * @param injector Signer: a keypair or an injected wallet signer
  * @param deploymentId Tuple [origin, address, deploymentNumber]
  * @param script IPFS URI of the new script (must start with "ipfs://")
  * @param queue Submission authority; defaults to the shared per-account queue.
@@ -16,7 +16,7 @@ import { type TransactionQueue, getDefaultQueue } from './tx-queue.js'
  */
 export const editScript = async (
   api: ApiPromise,
-  injector: KeyringPair,
+  injector: AcurastSigner,
   deploymentId: [MultiOrigin, string, number],
   script: string,
   queue?: TransactionQueue,
@@ -27,8 +27,9 @@ export const editScript = async (
 
   const jobId = [{ acurast: deploymentId[1] }, deploymentId[2]]
 
-  const ipfsHash = script.replace('ipfs://', '')
-  const scriptBytes = `0x${Buffer.from(ipfsHash, 'utf8').toString('hex')}`
+  // The chain stores the full `ipfs://` URL (as registerJob sends it) and
+  // rejects a bare hash with `InvalidScriptValue`.
+  const scriptBytes = `0x${Buffer.from(script, 'utf8').toString('hex')}`
 
   const tx = api.tx.acurastMarketplace.editScript(jobId, scriptBytes)
   const hash = await (queue ?? getDefaultQueue(api, injector)).enqueue(tx)
