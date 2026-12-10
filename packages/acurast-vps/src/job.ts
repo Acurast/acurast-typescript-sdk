@@ -7,6 +7,7 @@ import {
 } from '@acurast/sdk/types'
 import { generateTunnelKeypair, computeClientId } from './keypair.js'
 import { VPS_IMAGE_PRESETS } from './images.js'
+import { VPS_DOMAIN_SUFFIX, normalizeLabel } from './domain.js'
 import type { VpsRequest, VpsDeploymentPlan } from './types.js'
 
 /**
@@ -33,7 +34,7 @@ export const TUNNEL_SCRIPT_IPFS = 'ipfs://QmUL7cDUZ6Pk4GWGWuxrQs9vmA7g7bKnKQBVyN
  *   const plan = buildVpsJob({ sshKey: '...', reward: 48_686_320_000, image: 'ubuntu' })
  *   const txHash = await registerJob(api, signer, plan.job, callback)
  *   // after WaitingForMatch, inject plan.envVars via setEnvVars
- *   return { domain: `https://${plan.clientId}.acu.run`, txHash }
+ *   return { domain: `https://${plan.domain}`, txHash }
  */
 export function buildVpsJob(options: VpsRequest): VpsDeploymentPlan {
   const scriptCid = options.scriptCid ?? TUNNEL_SCRIPT_IPFS
@@ -46,8 +47,15 @@ export function buildVpsJob(options: VpsRequest): VpsDeploymentPlan {
   const imageName = options.image ?? 'ubuntu'
   const image = VPS_IMAGE_PRESETS[imageName]
 
+  const network = options.network ?? 'mainnet'
+  const label = options.label !== undefined ? normalizeLabel(options.label) : undefined
+  const domainSuffix = options.domainSuffix?.trim() || VPS_DOMAIN_SUFFIX[network]
+  // tunnel.py reads the suffix from DOMAIN_SUFFIX_<NETWORK>.
+  const domainSuffixEnv = `DOMAIN_SUFFIX_${network.toUpperCase()}`
+
   const tunnelKey = generateTunnelKeypair()
   const clientId = computeClientId(tunnelKey.publicKeyCompressed)
+  const domain = `${label ?? clientId}.${domainSuffix}`
 
   const config: AcurastProjectConfig = {
     projectName: 'acurast-vps',
@@ -55,7 +63,7 @@ export function buildVpsJob(options: VpsRequest): VpsDeploymentPlan {
     entrypoint: 'start.sh',
     runtime: DeploymentRuntime.Shell,
     image,
-    network: options.network ?? 'mainnet',
+    network,
     onlyAttestedDevices: true,
     // Relative (`msFromNow`) or absolute (`timestamp`) start. The 3-min default
     // lead time is enough for a processor to match and be assigned before the
@@ -86,6 +94,8 @@ export function buildVpsJob(options: VpsRequest): VpsDeploymentPlan {
       'NETWORK',
       'CALLBACK_URL',
       'HTTP_PORT',
+      'TUNNEL_LABEL',
+      domainSuffixEnv,
     ],
     benchmarkFilters: {
       minRamTotalBytes: options.minMemory,
@@ -101,8 +111,14 @@ export function buildVpsJob(options: VpsRequest): VpsDeploymentPlan {
     { key: 'TUNNEL_KEY', value: tunnelKey.privateKeyPkcs8.toString('base64') },
     { key: 'SSH_AUTHORIZED_KEY', value: options.sshKey },
     // tunnel.py picks the relay set from NETWORK; without this it exits 1
-    { key: 'NETWORK', value: options.network ?? 'mainnet' },
+    { key: 'NETWORK', value: network },
+    // Always sent, so the bundle serves the domain returned here even if its
+    // own default suffix differs.
+    { key: domainSuffixEnv, value: domainSuffix },
   ]
+  if (label) {
+    envVars.push({ key: 'TUNNEL_LABEL', value: label })
+  }
   if (options.callbackUrl) {
     envVars.push({ key: 'CALLBACK_URL', value: options.callbackUrl })
   }
@@ -110,5 +126,5 @@ export function buildVpsJob(options: VpsRequest): VpsDeploymentPlan {
     envVars.push({ key: 'HTTP_PORT', value: String(options.httpPort) })
   }
 
-  return { config, job, tunnelKey, clientId, envVars }
+  return { config, job, tunnelKey, clientId, domain, envVars }
 }

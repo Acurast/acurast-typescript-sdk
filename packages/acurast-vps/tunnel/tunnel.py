@@ -28,11 +28,26 @@ from urllib import request as urlrequest
 
 # Network-specific relay endpoints and default domain suffixes.
 NETWORKS = {
+    # Must list every relay that `*.<domainSuffix>` resolves to: a visitor is
+    # served only by a relay this tunnel is connected to.
     "mainnet": {
         "relays": [
             "relay-1.mainnet.acurast.com:4433",
+            "relay-mainnet-acurast.5elementsnodes.com:4433",
+            "acurast-mainnet-relay.dishich.com:4433",
+            "relay-mainnet.el9-acurast.com:4433",
+            "mainnet-relay.vincent-acurast.xyz:4433",
+            "relay.acurast.rubynodes.io:4433",
+            "acurast-relay.paradoxxllc.com:4433",
+            "tunnel-acurast.ultraops.dev:4433",
+            "acurast-mainnet-relay.icebergnodes.io:4433",
+            "relay-mainnet.oulurecords.com:4433",
+            "acurast-relay-mainnet.certhum.com:4433",
+            "mainnet-relay.acurast.online:4433",
+            "tunnel-mainnet.acurastpulse.com:4433",
+            "relay.mainnet.dposkingdom.com:4433",
         ],
-        "domainSuffix": "acu.run",
+        "domainSuffix": "mainnet.acu.run",
     },
     "canary": {
         "relays": [
@@ -52,6 +67,9 @@ if NETWORK not in NETWORKS:
 TUNNEL_RELAYS = NETWORKS[NETWORK]["relays"]
 _DOMAIN_ENV = f"DOMAIN_SUFFIX_{NETWORK.upper()}"
 DOMAIN_SUFFIX = os.environ.get(_DOMAIN_ENV) or NETWORKS[NETWORK]["domainSuffix"]
+# Name claimed on chain in the zone DOMAIN_SUFFIX: the tunnel then announces
+# <label>.<suffix> instead of <clientId>.<suffix>. Validated by the deploy agent.
+TUNNEL_LABEL = os.environ.get("TUNNEL_LABEL") or None
 
 SSH_PORT = 2222
 SSLH_PORT = 2000
@@ -189,6 +207,8 @@ def main():
         "primaryKey": {"algorithm": "Secp256r1", "bytes": TUNNEL_KEY_B64},
         "acmeStaging": STAGING_CERTIFICATE,
     }
+    if TUNNEL_LABEL:
+        spec["label"] = TUNNEL_LABEL
 
     mode = f"sslh (ssh+http:{HTTP_PORT})" if HTTP_PORT else "ssh-only"
     report_log(f"Requesting reverse tunnel ({mode} -> {LOCAL_ADDR})")
@@ -197,10 +217,11 @@ def main():
     client_id = info.get("clientId")
     report_log(f"Tunnel started: url={ssh_url} clientId={client_id}")
 
+    domain = f"{TUNNEL_LABEL or client_id}.{DOMAIN_SUFFIX}"
     connect_cmd = (
         f"ssh -o ProxyCommand='openssl s_client -quiet "
-        f"-servername {client_id}.{DOMAIN_SUFFIX} "
-        f"-connect {client_id}.{DOMAIN_SUFFIX}:443' root@{client_id}"
+        f"-servername {domain} "
+        f"-connect {domain}:443' root@{domain}"
     )
     report_started(ssh_url, ssh_url, SSH_PORT, connect_cmd)
     print(f"Connect via SSH-over-TLS:\n  {connect_cmd}")

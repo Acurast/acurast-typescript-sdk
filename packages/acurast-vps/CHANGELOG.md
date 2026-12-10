@@ -3,6 +3,30 @@
 All notable changes to `@acurast/vps` are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `VpsRequest.label`: serve the VPS at a name claimed on chain,
+  `<label>.<suffix>`, instead of `<clientId>.<suffix>`. Checked against the
+  registry's label rules and lowercased (`normalizeLabel()`, exported), then
+  passed to the bundle as `TUNNEL_LABEL`.
+- `VpsRequest.domainSuffix`: override the network's default suffix.
+- `VpsDeploymentPlan.domain`: the full domain the VPS is served at.
+- `VPS_DOMAIN_SUFFIX`: default suffix per network.
+- `checkSuffixDns()` and `suffixTxtValue()`: check the DNS records a suffix of
+  your own needs (wildcard + `_acu` TXT for the deploying account) before
+  deploying.
+
+### Changed
+
+- The mainnet suffix is now `mainnet.acu.run` (was `acu.run`), the zone of the
+  on-chain name registry. The bundle connects to every mainnet relay that
+  `*.mainnet.acu.run` resolves to (14, was 1).
+- `buildVpsJob` always passes the suffix to the bundle
+  (`DOMAIN_SUFFIX_<NETWORK>`), so `plan.domain` matches what the bundle serves.
+- Re-pinned the tunnel bundle: `TUNNEL_SCRIPT_IPFS` — TODO new CID.
+
 ## [0.2.1-beta.0]
 
 ### Fixed

@@ -34,13 +34,26 @@ export interface VpsRequest {
   reward: number
   /** Target network (default: 'mainnet') */
   network?: 'mainnet' | 'canary'
+  /**
+   * Name claimed on chain in the zone `domainSuffix` (e.g. `myapp`). The VPS is
+   * then served at `<label>.<domainSuffix>` instead of `<clientId>.<domainSuffix>`.
+   * The deploying account must own the name, or the relay refuses the tunnel.
+   * Checked against the registry's label rules and lowercased.
+   */
+  label?: string
+  /**
+   * Tunnel domain suffix (default: `mainnet.acu.run` on mainnet,
+   * `canary.acu.run` on canary). A suffix of your own needs the DNS records
+   * described in the tunnel docs (wildcard to the relays + `_acu` TXT record).
+   */
+  domainSuffix?: string
   /** Override tunnel script IPFS CID (mainly for testing) */
   scriptCid?: string
   /** Optional webhook URL — receives `log`/`started`/`error` JSON events from the tunnel bundle. */
   callbackUrl?: string
   /**
    * If set, install sslh in the bundle and expose an HTTP endpoint on the
-   * same subdomain via protocol multiplexing. The processor's `<hash>.acu.run`
+   * same subdomain via protocol multiplexing. The VPS domain
    * then serves both SSH (via the ProxyCommand recipe) and plain HTTP on this
    * port. Small (~200ms) connect-time delay for SSH; no effect on HTTP.
    * Must be >= 1024 (proot sandbox constraint).
@@ -74,12 +87,14 @@ export interface VpsDeploymentPlan {
   job: JobRegistration
   /** P-256 keypair for the primary Let's Encrypt tunnel connection */
   tunnelKey: VpsKeypair
-  /**
-   * Precomputed tunnel clientId: hex(sha256(compressedPubkey)[0..8])
-   * Domain: https://<clientId>.acu.run
-   * SSH:    ssh -o ProxyCommand='openssl s_client -quiet -servername <clientId>.acu.run -connect <clientId>.acu.run:443' root@<clientId>.acu.run
-   */
+  /** Precomputed tunnel clientId: hex(sha256(compressedPubkey)[0..8]) */
   clientId: string
+  /**
+   * Domain the VPS is served at: `<label>.<suffix>` when a label is set,
+   * otherwise `<clientId>.<suffix>`.
+   * SSH: ssh -o ProxyCommand='openssl s_client -quiet -servername <domain> -connect <domain>:443' root@<domain>
+   */
+  domain: string
   /** Env vars to inject via @acurast/sdk setEnvVars after job is matched */
   envVars: { key: string; value: string }[]
 }

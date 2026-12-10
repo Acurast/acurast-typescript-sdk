@@ -26,7 +26,7 @@ The agent MUST inject:
 
 | Env var | Format | Purpose |
 | --- | --- | --- |
-| `TUNNEL_KEY` | base64 PKCS#8 DER of P-256 private key | Tunnel identity. The domain `<clientId>.acu.run` is `hex(sha256(compressed_pubkey)[:8])`, so precomputing it off-chain requires the agent to control this key. Required — the script exits if unset. |
+| `TUNNEL_KEY` | base64 PKCS#8 DER of P-256 private key | Tunnel identity. The domain `<clientId>.<suffix>` is `hex(sha256(compressed_pubkey)[:8])`, so precomputing it off-chain requires the agent to control this key. Required — the script exits if unset. |
 | `SSH_AUTHORIZED_KEY` | OpenSSH public key line | Written to `/root/.ssh/authorized_keys`. If unset, dropbear falls back to a randomly generated root password logged via the callback (dev only). |
 | `NETWORK` | `mainnet` \| `canary` | Selects relay endpoints and default domain suffix. |
 
@@ -40,7 +40,8 @@ processor at execution time.
 | --- | --- |
 | `CALLBACK_URL` | Webhook for `log` / `started` / `error` events. |
 | `HTTP_PORT` | Opt-in HTTP multiplexing (see below). When set, sslh is installed and the primary tunnel targets it instead of dropbear directly. |
-| `DOMAIN_SUFFIX_MAINNET` / `DOMAIN_SUFFIX_CANARY` | Custom domain suffix per network. If set on the deploying account, must also appear in `includeEnvironmentVariables`. |
+| `DOMAIN_SUFFIX_MAINNET` / `DOMAIN_SUFFIX_CANARY` | Domain suffix for the network (default `mainnet.acu.run` / `canary.acu.run`). `buildVpsJob` always sets the one for the job's network and lists it in `includeEnvironmentVariables`. |
+| `TUNNEL_LABEL` | Name claimed on chain in the suffix's zone. The primary tunnel then announces `<label>.<suffix>` instead of `<clientId>.<suffix>`; the relay refuses it unless the deploying account owns the name. |
 | `BRIDGE_SOCKET` | Injected by the Acurast processor host — do not set manually. |
 
 ## Opt-in HTTP multiplexing
