@@ -3,7 +3,7 @@
 All notable changes to `@acurast/vps` are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.0]
 
 ### Added
 
