@@ -137,8 +137,19 @@ export const zipFolder = async (
     }
   }
 
+  // Permissions are part of the zip bytes too, and adm-zip copies them from the
+  // file system, where they depend on the umask (CI runners check out with
+  // 666/777, developer machines with 644/755). Store them the way git does:
+  // 755 for folders and executable files, 644 for everything else.
+  const S_IFDIR = 0o040000
+  const S_IFREG = 0o100000
+  const MSDOS_DIR = 0x10
   zip.getEntries().forEach((entry) => {
     entry.header.time = CREATED_AT
+    const executable = ((entry.attr >>> 16) & 0o111) !== 0
+    entry.attr = entry.isDirectory
+      ? (((S_IFDIR | 0o755) << 16) | MSDOS_DIR) >>> 0
+      : ((S_IFREG | (executable ? 0o755 : 0o644)) << 16) >>> 0
   })
 
   logger.debug(`zipPath: ${zipPath}`)

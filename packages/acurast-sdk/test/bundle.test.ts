@@ -161,6 +161,38 @@ describe('zipFolder', () => {
     }
   })
 
+  it('produces identical bytes regardless of file permissions on disk', async () => {
+    const setModes = (fileMode: number, execMode: number, dirMode: number): void => {
+      const walk = (dir: string): void => {
+        fs.chmodSync(dir, dirMode)
+        for (const name of fs.readdirSync(dir)) {
+          const full = path.join(dir, name)
+          if (fs.statSync(full).isDirectory()) walk(full)
+          else fs.chmodSync(full, name === 'index.js' ? execMode : fileMode)
+        }
+      }
+      walk(input)
+    }
+
+    // What a checkout with umask 022 gives (the modes the pinned bundles were built with)...
+    setModes(0o644, 0o755, 0o755)
+    const { zipPath: strict } = await zipFolder(input, path.join(out, 'strict'), MANIFEST, 'bundle')
+    // ...and with umask 000, as on CI runners.
+    setModes(0o666, 0o777, 0o777)
+    const { zipPath: open } = await zipFolder(input, path.join(out, 'open'), MANIFEST, 'bundle')
+
+    expect(fs.readFileSync(open).equals(fs.readFileSync(strict))).toBe(true)
+
+    const unixMode = (e: AdmZip.IZipEntry) => (e.attr >>> 16) & 0o7777
+    const modes = Object.fromEntries(
+      new AdmZip(open).getEntries().map((e) => [e.entryName, unixMode(e)]),
+    )
+    expect(modes['index.js']).toBe(0o755)
+    expect(modes['lib/util.js']).toBe(0o644)
+    expect(modes['lib/']).toBe(0o755)
+    expect(modes['manifest.json']).toBe(0o644)
+  })
+
   // Node's process-wide timezone cannot be switched inside a Jest worker, so
   // build the bundle in child processes with different TZ values. The child
   // loads the TypeScript source via Node's type stripping plus a resolve hook
