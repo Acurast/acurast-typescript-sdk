@@ -25,7 +25,8 @@ All notable changes to `@acurast/vps` are documented here. This project follows
   `*.mainnet.acu.run` resolves to (14, was 1).
 - `buildVpsJob` always passes the suffix to the bundle
   (`DOMAIN_SUFFIX_<NETWORK>`), so `plan.domain` matches what the bundle serves.
-- Re-pinned the tunnel bundle: `TUNNEL_SCRIPT_IPFS` — TODO new CID.
+- Re-pinned the tunnel bundle: `TUNNEL_SCRIPT_IPFS` is now
+  `ipfs://QmUCdQexpwhnob86FaEr54zCyaeJccLQtXYdQu9LJWdtzR` (sends `label` from `TUNNEL_LABEL`).
 
 ## [0.2.1-beta.0]
 
