@@ -67,7 +67,9 @@ export class JobEnvironmentService {
 
     const processorKey = EC.keyFromPublic(processorPublicKeyHex, 'hex')
     const sharedSecret = keyPair.derive(processorKey.getPublic())
-    return Buffer.from(sharedSecret.toArray()).toString('hex')
+    // Pad to 32 bytes: without a length, toArray() drops leading zero bytes and
+    // the derived key no longer matches the processor's (~1 in 256 key pairs).
+    return Buffer.from(sharedSecret.toArray('be', 32)).toString('hex')
   }
 
   public async generateSharedKey(processorPublicKeyHex: string, curve: EncKeyCurve) {
