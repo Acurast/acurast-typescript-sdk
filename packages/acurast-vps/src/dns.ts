@@ -1,13 +1,20 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { promises as dns } from 'node:dns'
 
+import { normalizeDomainSuffix } from './domain.js'
+
 /**
  * Value the relay expects in the `_acu.<suffix>` TXT record of a suffix of
  * your own: `base64(sha256(accountId || suffix))`, where `accountId` is the
- * 32-byte account id of the deploying account.
+ * 32-byte account id of the deploying account. The suffix is normalized first
+ * ({@link normalizeDomainSuffix}), so `Example.COM.` gives the same value as
+ * `example.com`.
  */
 export function suffixTxtValue(accountId: Uint8Array, suffix: string): string {
-  return createHash('sha256').update(accountId).update(Buffer.from(suffix, 'utf8')).digest('base64')
+  return createHash('sha256')
+    .update(accountId)
+    .update(Buffer.from(normalizeDomainSuffix(suffix), 'utf8'))
+    .digest('base64')
 }
 
 export interface SuffixDnsCheck {
@@ -29,6 +36,7 @@ export async function checkSuffixDns(
   suffix: string,
   accountId: Uint8Array,
 ): Promise<SuffixDnsCheck> {
+  suffix = normalizeDomainSuffix(suffix)
   const problems: string[] = []
 
   const probeHost = `${randomBytes(8).toString('hex')}.${suffix}`

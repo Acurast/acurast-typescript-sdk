@@ -40,7 +40,7 @@ processor at execution time.
 | --- | --- |
 | `CALLBACK_URL` | Webhook for `log` / `started` / `error` events. |
 | `HTTP_PORT` | Opt-in HTTP multiplexing (see below). When set, sslh is installed and the primary tunnel targets it instead of dropbear directly. |
-| `DOMAIN_SUFFIX_MAINNET` / `DOMAIN_SUFFIX_CANARY` | Domain suffix for the network (default `mainnet.acu.run` / `canary.acu.run`). `buildVpsJob` always sets the one for the job's network and lists it in `includeEnvironmentVariables`. |
+| `DOMAIN_SUFFIX_MAINNET` / `DOMAIN_SUFFIX_CANARY` | Domain suffix for the network (default `acu.run` / `canary.acu.run`). `buildVpsJob` always sets the one for the job's network and lists it in `includeEnvironmentVariables`. |
 | `TUNNEL_LABEL` | Name claimed on chain in the suffix's zone. The primary tunnel then announces `<label>.<suffix>` instead of `<clientId>.<suffix>`; the relay refuses it unless the deploying account owns the name. |
 | `BRIDGE_SOCKET` | Injected by the Acurast processor host — do not set manually. |
 

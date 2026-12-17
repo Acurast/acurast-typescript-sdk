@@ -20,7 +20,7 @@ npm install @acurast/vps
    env var.
 2. **`computeClientId(publicKeyCompressed)`** — the 16-hex prefix of
    `sha256(compressed_pubkey)`. The processor's tunnel client uses the same
-   derivation, so `<clientId>.mainnet.acu.run` is knowable *before* the job matches.
+   derivation, so `<clientId>.acu.run` is knowable *before* the job matches.
 3. **`buildVpsJob(request)`** — produces an
    `AcurastProjectConfig` + on-chain `JobRegistration` targeting the pinned
    tunnel bundle CID (`TUNNEL_SCRIPT_IPFS`), plus the encrypted env vars the
@@ -44,11 +44,10 @@ const plan = buildVpsJob({
   sshKey: '<OpenSSH public key line>',
   httpPort: 8080,           // optional — enables sslh mux on the same subdomain
   callbackUrl: '…',         // optional — bundle POSTs boot events here
-  label: 'myapp',           // optional — a name your account claimed on chain
 })
 
 // plan.config, plan.job, plan.envVars, plan.clientId, plan.domain, plan.tunnelKey
-console.log(`domain: https://${plan.domain}`)  // https://myapp.mainnet.acu.run
+console.log(`domain: https://${plan.domain}`)  // https://<clientId>.acu.run
 
 const wallet = await walletFromMnemonic(process.env.ACURAST_MNEMONIC!)
 
@@ -71,18 +70,22 @@ while (true) {
 ## Picked names
 
 By default the VPS is served at `<clientId>.<suffix>`, a random-looking name.
-To serve it at a readable name such as `myapp.mainnet.acu.run`:
+On canary, the VPS can be served at a readable name such as
+`myapp.canary.acu.run`:
 
-1. Claim the label `myapp` on chain in the zone `mainnet.acu.run` (or
-   `canary.acu.run` on canary) with the deploying account.
-2. Pass `label: 'myapp'`. `buildVpsJob` checks the label rules (3–63 chars of
+1. Claim the label `myapp` on chain in the zone `canary.acu.run` with the
+   deploying account.
+2. Pass `network: 'canary'` and `label: 'myapp'`. `buildVpsJob` checks the label rules (3–63 chars of
    `a-z`, `0-9` and `-`, no leading or trailing `-`, no `xn--` prefix, not
    exactly 16 hex chars) with `normalizeLabel()` and returns `plan.domain`.
 
 The relay refuses the tunnel if the deploying account does not own the label.
 
+Picked names are not supported on mainnet yet (`VPS_LABEL_NETWORKS`):
+`buildVpsJob` throws if `label` is set there.
+
 `domainSuffix` overrides the default suffix (`VPS_DOMAIN_SUFFIX`: mainnet
-`mainnet.acu.run`, canary `canary.acu.run`). A suffix of your own needs the DNS
+`acu.run`, canary `canary.acu.run`). A suffix of your own needs the DNS
 records described in the Acurast tunnel docs. `checkSuffixDns(suffix, accountId)`
 checks them before you deploy (wildcard resolves, `_acu.<suffix>` TXT matches
 the deploying account) and `suffixTxtValue(accountId, suffix)` gives the TXT

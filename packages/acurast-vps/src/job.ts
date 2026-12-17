@@ -7,7 +7,12 @@ import {
 } from '@acurast/sdk/types'
 import { generateTunnelKeypair, computeClientId } from './keypair.js'
 import { VPS_IMAGE_PRESETS } from './images.js'
-import { VPS_DOMAIN_SUFFIX, normalizeLabel } from './domain.js'
+import {
+  VPS_DOMAIN_SUFFIX,
+  VPS_LABEL_NETWORKS,
+  normalizeDomainSuffix,
+  normalizeLabel,
+} from './domain.js'
 import type { VpsRequest, VpsDeploymentPlan } from './types.js'
 
 /**
@@ -22,7 +27,7 @@ import type { VpsRequest, VpsDeploymentPlan } from './types.js'
  * publish. The interface in this file and the script version are then locked
  * together per `@acurast/vps` release.
  */
-export const TUNNEL_SCRIPT_IPFS = 'ipfs://QmUCdQexpwhnob86FaEr54zCyaeJccLQtXYdQu9LJWdtzR'
+export const TUNNEL_SCRIPT_IPFS = 'ipfs://Qma63vnDMqrdU5hHxxhGHtqr19vNQaphoHqZNQRjoSZnjJ'
 
 /**
  * Build a VPS deployment plan from a `vps: {}` request body:
@@ -49,7 +54,14 @@ export function buildVpsJob(options: VpsRequest): VpsDeploymentPlan {
 
   const network = options.network ?? 'mainnet'
   const label = options.label !== undefined ? normalizeLabel(options.label) : undefined
-  const domainSuffix = options.domainSuffix?.trim() || VPS_DOMAIN_SUFFIX[network]
+  if (label && !VPS_LABEL_NETWORKS.includes(network)) {
+    throw new Error(
+      `Picked names (label) are not supported on ${network} yet: the relay would refuse the tunnel. Deploy without a label.`,
+    )
+  }
+  const domainSuffix = options.domainSuffix?.trim()
+    ? normalizeDomainSuffix(options.domainSuffix)
+    : VPS_DOMAIN_SUFFIX[network]
   // tunnel.py reads the suffix from DOMAIN_SUFFIX_<NETWORK>.
   const domainSuffixEnv = `DOMAIN_SUFFIX_${network.toUpperCase()}`
 

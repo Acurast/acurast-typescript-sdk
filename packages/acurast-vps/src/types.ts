@@ -38,11 +38,12 @@ export interface VpsRequest {
    * Name claimed on chain in the zone `domainSuffix` (e.g. `myapp`). The VPS is
    * then served at `<label>.<domainSuffix>` instead of `<clientId>.<domainSuffix>`.
    * The deploying account must own the name, or the relay refuses the tunnel.
-   * Checked against the registry's label rules and lowercased.
+   * Checked against the registry's label rules and lowercased. Canary only for
+   * now (`VPS_LABEL_NETWORKS`): `buildVpsJob` throws if it is set on mainnet.
    */
   label?: string
   /**
-   * Tunnel domain suffix (default: `mainnet.acu.run` on mainnet,
+   * Tunnel domain suffix (default: `acu.run` on mainnet,
    * `canary.acu.run` on canary). A suffix of your own needs the DNS records
    * described in the tunnel docs (wildcard to the relays + `_acu` TXT record).
    */
