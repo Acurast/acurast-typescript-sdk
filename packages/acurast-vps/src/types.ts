@@ -39,17 +39,23 @@ export interface VpsRequest {
   /** Target network (default: 'mainnet') */
   network?: 'mainnet' | 'canary'
   /**
-   * Name claimed on chain in the zone `domainSuffix` (e.g. `myapp`). The VPS is
-   * then served at `<label>.<domainSuffix>` instead of `<clientId>.<domainSuffix>`.
+   * Name claimed on chain in the zone `canary.acu.run` (e.g. `myapp`). The VPS is
+   * then served at `<label>.canary.acu.run` instead of `<clientId>.canary.acu.run`.
    * The deploying account must own the name, or the relay refuses the tunnel.
    * Checked against the registry's label rules and lowercased. Canary only for
-   * now (`VPS_LABEL_NETWORKS`): `buildVpsJob` throws if it is set on mainnet.
+   * now (`VPS_LABEL_NETWORKS`): `buildVpsJob` throws if it is set on mainnet, or
+   * together with a `domainSuffix` other than the default one.
+   *
+   * Every deployment orders a new Let's Encrypt certificate for the same name.
+   * Let's Encrypt normally issues at most 5 per name in 7 days, so redeploying
+   * one label more often than that can leave the VPS unreachable.
    */
   label?: string
   /**
    * Tunnel domain suffix (default: `acu.run` on mainnet,
    * `canary.acu.run` on canary). A suffix of your own needs the DNS records
    * described in the tunnel docs (wildcard to the relays + `_acu` TXT record).
+   * The default suffix of the other network is rejected.
    */
   domainSuffix?: string
   /** Override tunnel script IPFS CID (mainly for testing); must be `ipfs://Qm...` */
@@ -103,6 +109,8 @@ export interface VpsDeploymentPlan {
    * SSH: ssh -o ProxyCommand='openssl s_client -quiet -servername <domain> -connect <domain>:443' root@<domain>
    */
   domain: string
+  /** Suffix of `domain`: pass it to `probeVpsReady` as `domainSuffix` */
+  domainSuffix: string
   /** Env vars to inject via @acurast/sdk setEnvVars after job is matched */
   envVars: { key: string; value: string }[]
 }

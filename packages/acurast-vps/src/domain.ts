@@ -33,6 +33,7 @@ const CLIENT_ID = /^[0-9a-f]{16}$/
  * @throws if the label breaks a rule
  */
 export function normalizeLabel(label: string): string {
+  if (typeof label !== 'string') throw new Error('Invalid label: it must be a string')
   const value = label.trim().toLowerCase()
   const fail = (reason: string): never => {
     throw new Error(`Invalid label "${label}": ${reason}`)
@@ -59,6 +60,7 @@ const HOST_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/
  * @throws if the suffix is not a valid hostname
  */
 export function normalizeDomainSuffix(suffix: string): string {
+  if (typeof suffix !== 'string') throw new Error('Invalid domain suffix: it must be a string')
   const value = suffix.trim().toLowerCase().replace(/\.$/, '')
   const fail = (reason: string): never => {
     throw new Error(`Invalid domain suffix "${suffix}": ${reason}`)
@@ -74,4 +76,56 @@ export function normalizeDomainSuffix(suffix: string): string {
     }
   }
   return value
+}
+
+/** The normalized parts of a VPS domain. */
+export interface VpsDomainParts {
+  network: VpsNetwork
+  label?: string
+  domainSuffix: string
+}
+
+/**
+ * Normalize the label and domain suffix of a request and check that the relays
+ * of its network can serve the combination. An empty suffix means the default
+ * one of the network.
+ *
+ * @throws if the label or the suffix is malformed, or if the tunnel could not
+ * be reached: a label outside the registry zone of the network, or the default
+ * suffix of another network, whose DNS points at relays the job does not use
+ */
+export function resolveVpsDomain(request: {
+  network?: VpsNetwork
+  label?: string
+  domainSuffix?: string
+}): VpsDomainParts {
+  const network = request.network ?? 'mainnet'
+  const defaultSuffix = VPS_DOMAIN_SUFFIX[network]
+
+  const label = request.label === undefined ? undefined : normalizeLabel(request.label)
+  const isUnset =
+    request.domainSuffix == null ||
+    (typeof request.domainSuffix === 'string' && request.domainSuffix.trim() === '')
+  const domainSuffix = isUnset
+    ? defaultSuffix
+    : normalizeDomainSuffix(request.domainSuffix as string)
+
+  if (label !== undefined && !VPS_LABEL_NETWORKS.includes(network)) {
+    throw new Error(
+      `Picked names (label) are not supported on ${network} yet: the relay would refuse the tunnel. Deploy without a label.`,
+    )
+  }
+  for (const other of Object.keys(VPS_DOMAIN_SUFFIX) as VpsNetwork[]) {
+    if (other !== network && domainSuffix === VPS_DOMAIN_SUFFIX[other]) {
+      throw new Error(
+        `Invalid domain suffix: it is the default suffix of ${other}, whose relays a ${network} deployment does not connect to.`,
+      )
+    }
+  }
+  if (label !== undefined && domainSuffix !== defaultSuffix) {
+    throw new Error(
+      `A label needs the domain suffix ${defaultSuffix}: a suffix of your own is not a zone of the name registry, so the relay would refuse the tunnel.`,
+    )
+  }
+  return { network, label, domainSuffix }
 }
