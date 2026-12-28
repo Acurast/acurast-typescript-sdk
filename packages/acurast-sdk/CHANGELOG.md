@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+**Check before upgrading:** folder deployments no longer include dotfiles, and plaintext `ws://` RPC endpoints on remote hosts are rejected. A dotfile that your code only reads at runtime is missing from the bundle without an error at deploy time. See "Changed" below for both changes and how to opt out.
+
+### Added
+
+- **`computeCidV0`** (`@acurast/sdk/ipfs`, `@acurast/sdk/browser`) computes the CIDv0 kubo assigns to a file with the default importer settings, plus the `isCidV0` / `isWellFormedCid` format checks.
+- `IpfsUploadOptions.verifyCid` (default `true`) to opt out of the CID comparison for pinning services with a different DAG layout.
+- `ZipFolderOptions` (`includeDotfiles`, `exclude`), accepted by `zipFolder` as an optional last argument and by `deployProject` as `options.bundle`.
+- **`validateRpcEndpoint`**, `isLoopbackHost` and the `RpcEndpointOptions` type (`@acurast/sdk/chain`, `@acurast/sdk/browser`). `AcurastService` takes `RpcEndpointOptions` as an optional second constructor argument, and `SetEnvVarsOptions`, `DeployProjectOptions`, `DeployProjectBrowserOptions` and `DeployProjectCoreOptions` accept `allowInsecureRpcEndpoint`.
+
+### Changed
+
+- **Behaviour change: dotfiles are no longer bundled.** When a folder is deployed, `zipFolder` now leaves out every file or folder whose name starts with `.` (`.env`, `.git/`, `.npmrc`, `.acurast/`, ...), because the bundle is pinned publicly on IPFS. Below `node_modules`, only `.env*`, `.npmrc`, `.yarnrc*`, `.netrc`, `.git`, `.cache` and `.acurast` are left out, so generated code such as `node_modules/.prisma/client` still ships. It warns with the list of excluded paths. Projects that need dotfiles at runtime must set `includeDotfiles: true`. Single-file deployments are unaffected.
+- **`deployProject` checks the entrypoint.** When a folder is deployed, it now throws before the upload if `entrypoint` is not in the bundle, instead of registering a job that cannot start. For the Shell runtime, an entrypoint that is not in the folder only logs a warning, because it can be a binary of the image.
+- **Behaviour change: insecure RPC endpoints are rejected.** Env vars are encrypted to processor keys read from the RPC endpoint, so a plaintext connection lets an attacker on the network path substitute their own key. `new AcurastService(endpoint)`, `setEnvVars`, `deployProject`, `deployProjectBrowser` and `deployProjectCore` now throw before connecting unless the endpoint is `wss://`, or `ws://` on a loopback host (`localhost`, `127.0.0.0/8`, `[::1]`). Plaintext `ws://` to other hosts requires `allowInsecureRpcEndpoint: true`. Malformed URLs, other schemes and URLs with embedded credentials are always rejected. `setEnvVars` validates the endpoint even when there are no env vars to set. The deploy functions check the endpoint first, before bundling, uploading to IPFS or registering the job, and pass the opt-in on to the env-var step. The README now documents that the RPC endpoint is trusted with env-var confidentiality.
+
+### Fixed
+
+- `uploadScript` and `uploadBlob` no longer trust the CID returned by the pinning service: a missing or malformed CID (previously returned as `ipfs://undefined`) or a CID that does not match the uploaded bytes now throws.
+- `uploadScript` no longer stages the content in a fixed `temp_script.js` in the working directory, so concurrent uploads cannot receive each other's CID.
+- `zipFolder` output no longer depends on the machine's timezone: entries were stamped with a UTC instant that adm-zip converts to local DOS date/time, so the zip bytes (and the IPFS CID) differed per `TZ`. Bundles are now identical everywhere and match what a UTC machine produced before.
+- `zipFolder` output no longer depends on file permissions on disk either: adm-zip copied each file's mode into the zip, so a checkout with umask 000 (as on CI runners) produced different bytes than one with umask 022. Entries are now stored as 755 (folders and executable files) or 644 (everything else), which matches what a umask 022 checkout produced before.
+
 ## 1.6.1
 
 ### Fixed
