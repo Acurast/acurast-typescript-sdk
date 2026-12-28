@@ -76,6 +76,23 @@ import {
 
 Helpers include `convertConfigToJob`, duration constants (`second`, `minute`, `hour`, `day`), sensible defaults (`DEFAULT_REWARD`, `DEFAULT_REPLICAS`, ...), the `JobEnvironmentService` for encrypted env vars, and an `InMemoryKeyStore`.
 
+To encrypt env vars without a chain connection, for example when another component signs the transaction, use `JobEnvironmentCrypto` (also exported from `@acurast/sdk/browser`). It only needs a `KeyStore`, and `localStorage` can be passed as one:
+
+```typescript
+import { JobEnvironmentCrypto, getProcessorEncryptionKey } from '@acurast/sdk/browser'
+
+const envCrypto = new JobEnvironmentCrypto({ keyStore: localStorage })
+const processorKey = getProcessorEncryptionKey(assignment)
+if (processorKey) {
+  const jobEnvironment = await envCrypto.encryptEnvironment(
+    [{ key: 'API_KEY', value: 'secret' }],
+    processorKey,
+  )
+}
+```
+
+In a browser bundle, `crypto` must be aliased to a polyfill such as `crypto-browserify`. Without a `keyStore`, the key pair is kept in memory only.
+
 #### RPC endpoint security
 
 The RPC endpoint is trusted with the confidentiality of your environment variables. `setEnvVars` reads the assigned processors and their public keys from that endpoint and encrypts the variables to those keys; the SDK does not yet check that the keys belong to an attested processor. A malicious RPC node, or anyone who can intercept a plaintext connection to it, can return its own key and decrypt the variables once they are on chain. Only use RPC nodes you trust.

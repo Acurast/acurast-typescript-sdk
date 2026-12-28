@@ -2,9 +2,14 @@ import pkg from 'elliptic'
 const { ec } = pkg
 
 // Only `createCipheriv`, `createDecipheriv` and `randomBytes` are used from this
-// module, so it works with `crypto-browserify` in browser bundles. HKDF uses Web
-// Crypto (`globalThis.crypto.subtle`) because `crypto-browserify` has no `subtle`.
+// module, so it works with `crypto-browserify` in browser bundles.
 import * as crypto from 'crypto'
+
+// HKDF uses @noble/hashes and not Web Crypto: `crypto-browserify` has no `subtle`,
+// `globalThis.crypto` is missing in Node 18, and `crypto.subtle` is missing on
+// browser pages served over plain http.
+import { hkdf } from '@noble/hashes/hkdf'
+import { sha256 } from '@noble/hashes/sha2'
 
 import type {
   EncKeyCurve,
@@ -22,8 +27,8 @@ type KeyPair = ReturnType<InstanceType<typeof ec>['genKeyPair']>
  * Encryption of job environment variables, independent of any chain connection.
  *
  * Holds the consumer's ECDH key pair per curve in a `KeyStore` and derives the
- * AES-256-GCM key shared with a processor. Usable in Node and in browsers (it
- * needs Web Crypto for HKDF, i.e. a browser or Node >= 19).
+ * AES-256-GCM key shared with a processor. Usable in Node and in browsers whose
+ * bundler aliases `crypto` to a polyfill such as `crypto-browserify`.
  *
  * Storage ids: `privateKey_<curve>` / `publicKey_<curve>`. For `p256`, the
  * legacy ids `privateKey` / `publicKey` are used when they already exist.
@@ -71,12 +76,15 @@ export class JobEnvironmentCrypto {
   }
 
   /**
-   * Returns the consumer public key (hex) for `curve`, generating and storing a
-   * key pair first if none exists.
+   * Returns the compressed consumer public key (hex) for `curve`, generating and
+   * storing a key pair first if none exists.
+   *
+   * Always derived from the private key: the stored public key can belong to
+   * another private key (e.g. after `setPrivateKey` alone), and the processor
+   * could then not decrypt the values.
    */
   public getOrCreatePublicKey(curve: EncKeyCurve): string {
-    const keyPair = this.getOrCreateKeyPair(curve)
-    return this.getPublicKey(curve) ?? keyPair.getPublic(true, 'hex')
+    return this.getOrCreateKeyPair(curve).getPublic(true, 'hex')
   }
 
   /** ECDH shared secret (32 bytes, hex) between the consumer key and `processorPublicKeyHex`. */
@@ -144,23 +152,14 @@ export class JobEnvironmentCrypto {
     info: Uint8Array,
     length: number,
   ): Promise<ArrayBuffer> {
-    const subtle = globalThis.crypto?.subtle
-    if (!subtle) {
-      throw new Error('Web Crypto (globalThis.crypto.subtle) is required for HKDF')
-    }
-    // Copies are backed by a plain ArrayBuffer, as the Web Crypto typings require.
-    const key = await subtle.importKey(
-      'raw',
+    const okm = hkdf(
+      sha256,
       new Uint8Array(keyMaterial),
-      { name: 'HKDF' },
-      false,
-      ['deriveBits'],
+      new Uint8Array(salt),
+      new Uint8Array(info),
+      length,
     )
-    return await subtle.deriveBits(
-      { name: 'HKDF', salt: new Uint8Array(salt), info: new Uint8Array(info), hash: 'SHA-256' },
-      key,
-      length * 8,
-    )
+    return new Uint8Array(okm).buffer
   }
 
   public encrypt(data: string, key: Buffer): EncryptedValue {

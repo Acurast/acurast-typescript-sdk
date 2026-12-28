@@ -4,7 +4,8 @@ import { JobEnvironmentCrypto } from '../src/chain/env-crypto.js'
 import { JobEnvironmentService } from '../src/chain/env-encryption.js'
 import { InMemoryKeyStore } from '../src/chain/key-store.js'
 import type { AcurastService } from '../src/chain/acurast-service.js'
-import type { EncKeyCurve } from '../src/types/env.js'
+import type { AcurastSigner } from '../src/chain/signer.js'
+import type { EncKeyCurve, JobAssignmentInfo, JobEnvironmentsEncrypted } from '../src/types/env.js'
 
 const CURVES: { curve: EncKeyCurve; nodeCurve: string; label: string }[] = [
   { curve: 'p256', nodeCurve: 'prime256v1', label: 'secp256r1' },
@@ -118,6 +119,106 @@ describe('JobEnvironmentCrypto', () => {
     // No new keys were written next to the legacy ones.
     expect(keyStore.getItem('privateKey_p256')).toBeNull()
     expect(keyStore.getItem('publicKey_p256')).toBeNull()
+  })
+
+  // Node 18 has no `globalThis.crypto`, and browser pages served over plain
+  // http have no `crypto.subtle`.
+  describe('without Web Crypto', () => {
+    const webCrypto = Object.getOwnPropertyDescriptor(globalThis, 'crypto')!
+
+    beforeEach(() => {
+      Object.defineProperty(globalThis, 'crypto', { value: undefined, configurable: true })
+    })
+
+    afterEach(() => {
+      Object.defineProperty(globalThis, 'crypto', webCrypto)
+    })
+
+    test.each(CURVES)('the processor can decrypt ($curve)', async ({ curve, nodeCurve, label }) => {
+      expect(globalThis.crypto).toBeUndefined()
+      const envCrypto = new JobEnvironmentCrypto()
+      const { processor, publicKey: processorPublicKey } = processorKeyPair(nodeCurve)
+
+      const env = await envCrypto.encryptEnvironment([{ key: 'K', value: 'v' }], {
+        publicKey: processorPublicKey,
+        curve,
+      })
+
+      const key = processorSideKey(processor, env.publicKey, processorPublicKey, label)
+      expect(envCrypto.decrypt(env.variables[0]!.encryptedValue, key)).toBe('v')
+    })
+  })
+
+  // The processor derives its key from the public key that is sent along, so it
+  // must belong to the private key used for encrypting, whatever is stored.
+  describe('stored public key does not match the private key', () => {
+    const p256KeyPair = () => {
+      const ecdh = crypto.createECDH('prime256v1')
+      ecdh.generateKeys()
+      return {
+        privateKey: ecdh.getPrivateKey('hex').padStart(64, '0'),
+        publicKey: ecdh.getPublicKey('hex', 'compressed'),
+        uncompressedPublicKey: ecdh.getPublicKey('hex'),
+      }
+    }
+    const used = p256KeyPair()
+    const other = p256KeyPair()
+
+    test.each<[string, Record<string, string>]>([
+      ['no public key stored', { privateKey_p256: used.privateKey }],
+      [
+        'public key of another private key',
+        { privateKey_p256: used.privateKey, publicKey_p256: other.publicKey },
+      ],
+      [
+        'legacy private key next to a newer key pair',
+        {
+          privateKey: used.privateKey,
+          privateKey_p256: other.privateKey,
+          publicKey_p256: other.publicKey,
+        },
+      ],
+      [
+        'uncompressed public key',
+        { privateKey_p256: used.privateKey, publicKey_p256: used.uncompressedPublicKey },
+      ],
+    ])('%s: the processor can decrypt', async (_name, stored) => {
+      const keyStore = new InMemoryKeyStore()
+      Object.entries(stored).forEach(([id, value]) => keyStore.setItem(id, value))
+      const { processor, publicKey: processorPublicKey } = processorKeyPair('prime256v1')
+
+      let submitted: JobEnvironmentsEncrypted = []
+      const service = new JobEnvironmentService({
+        acurastService: {
+          setEnvironments: async (
+            _signer: AcurastSigner,
+            _jobId: number,
+            environments: JobEnvironmentsEncrypted,
+          ) => {
+            submitted = environments
+            return '0xhash'
+          },
+        } as unknown as AcurastService,
+        keyStore,
+      })
+      await service.setEnvironmentVariablesMulti(
+        {} as AcurastSigner,
+        [
+          {
+            id: [{ acurast: 'owner' }, 1],
+            processor: 'processor',
+            assignment: { pubKeys: [{ SECP256r1Encryption: `0x${processorPublicKey}` }] },
+          } as unknown as JobAssignmentInfo,
+        ],
+        1,
+        [{ key: 'K', value: 'v' }],
+      )
+
+      const env = submitted[0]!.jobEnvironment
+      expect(env.publicKey).toBe(used.publicKey)
+      const key = processorSideKey(processor, env.publicKey, processorPublicKey, 'secp256r1')
+      expect(service.decrypt(env.variables[0]!.encryptedValue, key)).toBe('v')
+    })
   })
 
   test('JobEnvironmentService delegates to the same key store', async () => {
