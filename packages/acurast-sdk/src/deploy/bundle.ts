@@ -1,5 +1,6 @@
 import AdmZip from 'adm-zip'
 import { existsSync, mkdirSync, statSync } from 'fs'
+import { join, posix } from 'path'
 import { NOOP_LOGGER, type Logger } from './logger.js'
 
 export { createManifest } from './manifest.js'
@@ -10,6 +11,12 @@ export interface ZipFolderOptions {
    * Include files and folders whose name starts with `.` (e.g. `.env`,
    * `.git/`, `.npmrc`, `.acurast/`). Defaults to `false`: bundles are pinned
    * publicly on IPFS, so dotfiles are left out unless explicitly requested.
+   *
+   * Below a `node_modules` folder, dot entries are kept even when this is
+   * `false`, because packages load code from them (e.g.
+   * `node_modules/.prisma/client`). Only names that can hold credentials or
+   * local state are left out there: `.env*`, `.npmrc`, `.yarnrc*`, `.netrc`,
+   * `.git`, `.cache` and `.acurast`.
    */
   includeDotfiles?: boolean
   /**
@@ -20,6 +27,16 @@ export interface ZipFolderOptions {
    * `exclude: (p) => p === 'node_modules'`.
    */
   exclude?: (relPath: string) => boolean
+}
+
+/** Dot entries that are left out even below `node_modules`. */
+const SENSITIVE_DOT_ENTRY = /^\.(env.*|npmrc|yarnrc.*|netrc|git|cache|acurast)$/i
+
+/** Whether the dotfile rule leaves out `segments[index]` (see {@link ZipFolderOptions}). */
+const isExcludedDotEntry = (segments: string[], index: number): boolean => {
+  const name = segments[index]
+  if (!name.startsWith('.')) return false
+  return !segments.slice(0, index).includes('node_modules') || SENSITIVE_DOT_ENTRY.test(name)
 }
 
 export const checkIsFolder = async (path: string): Promise<boolean> => {
@@ -68,7 +85,7 @@ export const zipFolder = async (
   } else {
     const isExcluded = (segments: string[]): boolean => {
       for (let i = 0; i < segments.length; i++) {
-        if (!options.includeDotfiles && segments[i].startsWith('.')) return true
+        if (!options.includeDotfiles && isExcludedDotEntry(segments, i)) return true
         if (options.exclude?.(segments.slice(0, i + 1).join('/'))) return true
       }
       return false
@@ -133,4 +150,46 @@ export const zipFolder = async (
   zip.writeZip(zipPath)
 
   return { zipPath }
+}
+
+/**
+ * Check that the bundle built from the folder `input` contains `entrypoint`, so
+ * that a job which cannot start is not uploaded and paid for.
+ *
+ * An entrypoint without a file extension matches `<entrypoint>.*` or a folder
+ * of that name. With `allowMissing` (Shell runtime, where the entrypoint can be
+ * a binary of the image), an entrypoint that is not in `input` either only
+ * logs a warning.
+ *
+ * @internal
+ */
+export const checkEntrypointBundled = (
+  zipPath: string,
+  input: string,
+  entrypoint: string,
+  { allowMissing, logger }: { allowMissing: boolean; logger: Logger },
+): void => {
+  const relPath = posix.normalize(entrypoint.replace(/\\/g, '/')).replace(/^\/+/, '')
+  const hasExtension = posix.extname(relPath) !== ''
+  const bundled = new AdmZip(zipPath)
+    .getEntries()
+    .some(
+      ({ entryName }) =>
+        entryName === relPath ||
+        (!hasExtension &&
+          (entryName.startsWith(`${relPath}.`) || entryName.startsWith(`${relPath}/`))),
+    )
+  if (bundled) return
+
+  if (existsSync(join(input, relPath))) {
+    throw new Error(
+      `Entrypoint "${entrypoint}" was left out of the bundle. Dotfiles and dot-folders are ` +
+        'excluded by default; set the bundle option includeDotfiles: true to include them, ' +
+        'or point fileUrl at the build output folder.',
+    )
+  }
+  if (!allowMissing) {
+    throw new Error(`Entrypoint "${entrypoint}" does not exist in ${input}`)
+  }
+  logger.warn(`Entrypoint "${entrypoint}" is not in the bundle; it must exist in the image.`)
 }
