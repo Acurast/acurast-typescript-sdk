@@ -165,15 +165,21 @@ describe('zipFolder', () => {
     expect(warnings).toHaveLength(0)
   })
 
-  it.each(['../../escaped', '../escaped', '..', '.', 'a/b', 'a\\b', '/abs/escaped', '', 'nul\0'])(
-    'rejects the deployment name %p without writing outside the output folder',
-    async (name) => {
-      await expect(zipFolder(input, out, MANIFEST, name)).rejects.toThrow('Invalid deployment name')
-      expect(fs.existsSync(path.join(tmp, 'escaped.zip'))).toBe(false)
-      expect(fs.existsSync(path.join(path.dirname(tmp), 'escaped.zip'))).toBe(false)
-      expect(fs.existsSync(path.join(out, 'a', 'b.zip'))).toBe(false)
-    },
-  )
+  it.each([
+    '../../escaped',
+    '../escaped',
+    'a/../b',
+    '..',
+    '.',
+    'a\\b',
+    '/abs/escaped',
+    '',
+    'nul\0',
+  ])('rejects the deployment name %p without writing outside the output folder', async (name) => {
+    await expect(zipFolder(input, out, MANIFEST, name)).rejects.toThrow('Invalid deployment name')
+    expect(fs.existsSync(path.join(tmp, 'escaped.zip'))).toBe(false)
+    expect(fs.existsSync(path.join(path.dirname(tmp), 'escaped.zip'))).toBe(false)
+  })
 
   it.each(['my-app.v2', '..double-dot-prefix'])(
     'writes the zip inside the output folder for the plain name %p',
@@ -183,6 +189,23 @@ describe('zipFolder', () => {
       expect(path.basename(zipPath)).toBe(`${name}.zip`)
     },
   )
+
+  it.each(['@acme/bot', 'My Project', 'Grüße', 'x'.repeat(214)])(
+    'writes a single safe file name into the output folder for the name %p',
+    async (name) => {
+      const { zipPath } = await zipFolder(input, out, MANIFEST, name)
+      expect(path.dirname(path.resolve(zipPath))).toBe(path.resolve(out))
+      expect(path.basename(zipPath)).toMatch(/^[A-Za-z0-9._-]{1,80}\.zip$/)
+      expect(fs.existsSync(zipPath)).toBe(true)
+    },
+  )
+
+  it('gives names that only differ in replaced characters different files', async () => {
+    const paths = await Promise.all(
+      ['a/b', 'a b', 'a_b'].map(async (n) => (await zipFolder(input, out, MANIFEST, n)).zipPath),
+    )
+    expect(new Set(paths).size).toBe(3)
+  })
 
   it('stamps every entry with 1980-01-01 00:00:00 in DOS time', async () => {
     const { zipPath } = await zipFolder(input, out, MANIFEST, 'bundle')

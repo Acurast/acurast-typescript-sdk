@@ -1,5 +1,6 @@
 import { decodeAddress } from '@polkadot/util-crypto'
 import { z, type ZodIssue } from 'zod'
+import { isValidProjectName, PROJECT_NAME_RULE } from './project-name.js'
 import {
   AssignmentStrategyVariant,
   type AcurastProjectConfig,
@@ -42,20 +43,9 @@ const isHttpsUrl = (val: string): boolean => {
 
 const SHA256_HEX = /^[0-9a-fA-F]{64}$/
 
-/**
- * Project names become the bundle file name (`<projectName>.zip`), so they are
- * limited to characters that are safe in a single path segment.
- */
-export const PROJECT_NAME_PATTERN = /^[A-Za-z0-9._-]{1,64}$/
-const projectNameMessage =
-  'projectName must be 1-64 characters of A-Z, a-z, 0-9, ".", "_" or "-", and not "." or ".."'
-
 export const acurastProjectConfigSchema = z
   .object({
-    projectName: z
-      .string()
-      .regex(PROJECT_NAME_PATTERN, projectNameMessage)
-      .refine((val) => val !== '.' && val !== '..', projectNameMessage),
+    projectName: z.string().refine(isValidProjectName, `Invalid projectName: ${PROJECT_NAME_RULE}`),
     fileUrl: z.string(),
     entrypoint: z.string().optional(),
     image: z

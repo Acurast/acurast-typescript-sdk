@@ -20,12 +20,18 @@ const REDACTED = '[redacted]'
 
 /** Removes `apiKey` from `text` (the pinning service may echo the header back). */
 export const redactApiKey = (text: string, apiKey: string | undefined): string => {
-  if (typeof apiKey !== 'string' || apiKey.length < MIN_REDACTED_KEY_LENGTH) return text
-  return text.split(apiKey).join(REDACTED)
+  // HTTP clients trim header values, so look for the key without the whitespace around it.
+  const key = typeof apiKey === 'string' ? apiKey.trim() : ''
+  if (key.length < MIN_REDACTED_KEY_LENGTH) return text
+  return text.split(key).join(REDACTED)
 }
 
-/** Renders a response body as a single, bounded line of text. */
-export const describeResponseBody = (body: unknown): string => {
+/**
+ * Renders a response body as a single, bounded line of text without `apiKey`.
+ * The key is removed before the text is shortened: a key that is cut in half
+ * would no longer be recognised.
+ */
+export const describeResponseBody = (body: unknown, apiKey: string | undefined): string => {
   let text: string
   if (body == null) {
     text = ''
@@ -38,7 +44,7 @@ export const describeResponseBody = (body: unknown): string => {
       text = ''
     }
   }
-  text = text.replace(/\s+/g, ' ').trim()
+  text = redactApiKey(text, apiKey).replace(/\s+/g, ' ').trim()
   return text.length > MAX_DETAIL_LENGTH ? `${text.slice(0, MAX_DETAIL_LENGTH)}...` : text
 }
 

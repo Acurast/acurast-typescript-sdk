@@ -1,6 +1,8 @@
 import AdmZip from 'adm-zip'
+import { createHash } from 'crypto'
 import { existsSync, mkdirSync, statSync } from 'fs'
-import { isAbsolute, join, posix, relative, resolve, sep } from 'path'
+import { join, posix } from 'path'
+import { isValidProjectName, PROJECT_NAME_RULE } from '../types/project-name.js'
 import { NOOP_LOGGER, type Logger } from './logger.js'
 
 export { createManifest } from './manifest.js'
@@ -29,30 +31,24 @@ export interface ZipFolderOptions {
   exclude?: (relPath: string) => boolean
 }
 
+/** Names that are used as the bundle file name without changes. */
+const SAFE_FILE_NAME = /^[A-Za-z0-9._-]{1,64}$/
+
 /**
- * Builds `<outputFolder>/<deploymentName>.zip` and checks that it stays inside
- * `outputFolder`. The deployment name usually comes from `acurast.json`, so a
- * name like `../../x` must not be able to write a zip anywhere else.
+ * Path of the bundle in `outputFolder`. The deployment name usually comes from
+ * `acurast.json`: a name like `../../x` is rejected, and a name that is not a
+ * plain file name (`@scope/app`, `My Project`) is turned into one. The hash
+ * keeps names apart that only differ in the replaced characters.
  */
 const bundlePath = (outputFolder: string, deploymentName: string): string => {
-  if (
-    typeof deploymentName !== 'string' ||
-    deploymentName === '' ||
-    deploymentName === '.' ||
-    deploymentName === '..' ||
-    /[\\/\0]/.test(deploymentName)
-  ) {
-    throw new Error(
-      'Invalid deployment name: it must be a single file name without path separators.',
-    )
+  if (!isValidProjectName(deploymentName)) {
+    throw new Error(`Invalid deployment name: ${PROJECT_NAME_RULE}.`)
   }
+  if (SAFE_FILE_NAME.test(deploymentName)) return join(outputFolder, `${deploymentName}.zip`)
 
-  const zipPath = join(outputFolder, `${deploymentName}.zip`)
-  const rel = relative(resolve(outputFolder), resolve(zipPath))
-  if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
-    throw new Error('Invalid deployment name: the bundle path escapes the output folder.')
-  }
-  return zipPath
+  const readable = deploymentName.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 64)
+  const hash = createHash('sha256').update(deploymentName).digest('hex').slice(0, 12)
+  return join(outputFolder, `${readable}-${hash}.zip`)
 }
 
 /** Dot entries that are left out even below `node_modules`. */
@@ -72,9 +68,9 @@ export const checkIsFolder = async (path: string): Promise<boolean> => {
 
 /**
  * Bundle `input` (a file or a folder) together with `manifest` into
- * `<outputFolder>/<deploymentName>.zip`. `deploymentName` must be a single
- * file name (no `/`, `\`, `.` or `..`); anything that would place the zip
- * outside `outputFolder` is rejected.
+ * `<outputFolder>/<deploymentName>.zip`. Characters other than `A-Z`, `a-z`,
+ * `0-9`, `.`, `_` and `-` are replaced in the file name (use the returned
+ * `zipPath`); names with `.` or `..` path segments are rejected.
  *
  * When `input` is a folder, dotfiles and dot-folders are excluded by default
  * (see {@link ZipFolderOptions}); a warning lists what was left out.

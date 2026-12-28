@@ -687,24 +687,31 @@ describe('validateConfig', () => {
       return project
     }
 
-    test.each(['acurast-example-app-fetch', 'a', 'My_App.v2', 'x'.repeat(64)])(
-      'should accept %p',
-      (name) => {
-        expect(validateConfig(withName(name)).success).toEqual(true)
-      },
-    )
+    test.each([
+      'acurast-example-app-fetch',
+      'a',
+      'My_App.v2',
+      '@acme/bot',
+      'My Project',
+      'Grüße',
+      'x'.repeat(214),
+    ])('should accept %p', (name) => {
+      expect(validateConfig(withName(name)).success).toEqual(true)
+    })
 
     test.each([
       '../../escaped',
       '..',
       '.',
-      'a/b',
+      'a/../b',
+      'a//b',
+      'a/',
       'a\\b',
       '/abs',
       '',
-      'has space',
       'nul\0byte',
-      'x'.repeat(65),
+      'line\nbreak',
+      'x'.repeat(215),
     ])('should reject %p', (name) => {
       const result = validateConfig(withName(name))
       expect(result.success).toEqual(false)

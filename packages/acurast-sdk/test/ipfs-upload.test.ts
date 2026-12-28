@@ -261,6 +261,41 @@ describe('upload errors do not leak the API key', () => {
     expect(error.status).toBeUndefined()
   })
 
+  it.each([
+    ['uploadScript', (o: any) => uploadScript({ script: 'x' }, o)],
+    ['uploadBlob', (o: any) => uploadBlob(new Blob(['x']), o)],
+  ])('%s redacts a key that is longer than the response excerpt', async (_, upload) => {
+    server = await startRejectingServer(401)
+    const longKey = `eyJ${'0123456789'.repeat(60)}`
+    const error = await catchError(upload({ endpoint: server.endpoint, apiKey: longKey }))
+    expect(error.message).toContain('Bearer [redacted]')
+    expect(error.message).not.toContain(longKey.slice(0, 12))
+  })
+
+  it.each([
+    ['a line break', 'secret-pinning-token\nSECOND=1'],
+    ['a line break and trailing whitespace', 'secret-pinning-token\nSECOND=1\n'],
+  ])('uploadBlob does not leak a key with %s', async (_, apiKey) => {
+    const error = await catchError(
+      uploadBlob(new Blob(['x']), { endpoint: await closedEndpoint(), apiKey }),
+    )
+    expect(error.name).toBe('IpfsUploadError')
+    expect(error.cause).toBeUndefined()
+    expect(util.inspect(error, { depth: Infinity, showHidden: true })).not.toContain(
+      'secret-pinning-token',
+    )
+  })
+
+  it('uploadBlob reports a network failure without the token', async () => {
+    const error = await catchError(
+      uploadBlob(new Blob(['x']), { endpoint: await closedEndpoint(), apiKey: API_KEY }),
+    )
+    expectNoSecret(error)
+    expect(error.name).toBe('IpfsUploadError')
+    expect(error.message).toContain('ECONNREFUSED')
+    expect(error.status).toBeUndefined()
+  })
+
   it('uploadBlob reports the status of a rejected request without the token', async () => {
     server = await startRejectingServer(403)
     const error = await catchError(

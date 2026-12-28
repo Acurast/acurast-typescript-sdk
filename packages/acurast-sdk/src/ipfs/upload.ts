@@ -76,7 +76,7 @@ export const uploadScript = async (
           error.response.status,
           error.response.status,
           error.response.statusText,
-          describeResponseBody(error.response.data),
+          describeResponseBody(error.response.data, options.apiKey),
         )
       }
       throw uploadFailedError(options.apiKey, undefined, error.code, error.message)

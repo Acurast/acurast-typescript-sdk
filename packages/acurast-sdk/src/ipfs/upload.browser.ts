@@ -18,6 +18,8 @@ export type { IpfsUploadOptions } from './upload.js'
  *
  * As with `uploadScript`, the returned CID must be well formed and, unless
  * `options.verifyCid` is `false`, match the CIDv0 computed locally from `blob`.
+ * A failed request rejects with an `IpfsUploadError` that never contains the
+ * API key.
  */
 export const uploadBlob = async (blob: Blob, options: IpfsUploadOptions): Promise<string> => {
   const form = new FormData()
@@ -30,11 +32,19 @@ export const uploadBlob = async (blob: Blob, options: IpfsUploadOptions): Promis
     headers['Authorization'] = `Bearer ${options.apiKey}`
   }
 
-  const res = await fetch(`${options.endpoint}/pinning/pinFileToIPFS`, {
-    method: 'POST',
-    body: form,
-    headers,
-  })
+  let res: Response
+  try {
+    res = await fetch(`${options.endpoint}/pinning/pinFileToIPFS`, {
+      method: 'POST',
+      body: form,
+      headers,
+    })
+  } catch (error) {
+    // Never rethrow: for a key that is not a valid header value, the message
+    // of the `fetch` error contains the whole Authorization header.
+    const { message, cause } = error as { message?: string; cause?: { code?: string } }
+    throw uploadFailedError(options.apiKey, undefined, cause?.code, message ?? 'unknown error')
+  }
 
   if (!res.ok) {
     const detail = await res.text().catch(() => '')
@@ -43,7 +53,7 @@ export const uploadBlob = async (blob: Blob, options: IpfsUploadOptions): Promis
       res.status,
       res.status,
       res.statusText,
-      describeResponseBody(detail),
+      describeResponseBody(detail, options.apiKey),
     )
   }
 
