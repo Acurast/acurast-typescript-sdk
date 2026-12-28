@@ -1,9 +1,10 @@
 // Browser-safe CIDv0 computation for files pinned with `cidVersion: 0`.
 //
-// No `fs`, no Node-only imports: hashing uses WebCrypto (`globalThis.crypto`),
-// which is available in browsers and in Node 18+. This lets both the Node
-// `uploadScript` and the browser `uploadBlob` check the CID a pinning service
-// returns against the bytes that were actually uploaded.
+// No `fs`, no Node-only imports. This lets both the Node `uploadScript` and the
+// browser `uploadBlob` check the CID a pinning service returns against the bytes
+// that were actually uploaded. Hashing uses @noble/hashes and not WebCrypto,
+// because `globalThis.crypto` is missing in Node 18 and `crypto.subtle` is
+// missing on browser pages served over plain http.
 //
 // The DAG layout mirrors the kubo / go-unixfs importer defaults that a
 // `cidVersion: 0` upload uses:
@@ -11,6 +12,8 @@
 //   - fixed-size chunks of 262144 bytes
 //   - balanced DAG with at most 174 links per node
 //   - sha2-256 multihash, base58btc string encoding (`Qm...`)
+
+import { sha256 } from '@noble/hashes/sha2'
 
 /** Chunk size of the kubo default chunker (`size-262144`). */
 export const IPFS_CHUNK_SIZE = 262144
@@ -71,17 +74,6 @@ const varintField = (fieldNumber: number, value: number): number[] => [
   ...varint(value),
 ]
 
-const sha256 = async (data: Uint8Array): Promise<Uint8Array> => {
-  const subtle = globalThis.crypto?.subtle
-  if (!subtle) {
-    throw new Error('Computing an IPFS CID requires WebCrypto (globalThis.crypto.subtle)')
-  }
-  // Copy into a fresh ArrayBuffer-backed view: `digest` rejects views over
-  // SharedArrayBuffer and some typings reject generic ArrayBufferLike views.
-  const digest = await subtle.digest('SHA-256', new Uint8Array(data))
-  return new Uint8Array(digest)
-}
-
 const base58btc = (bytes: Uint8Array): string => {
   const digits: number[] = [0]
   for (const byte of bytes) {
@@ -116,8 +108,7 @@ interface DagNode {
 }
 
 const toNode = async (block: Uint8Array, childrenCumulativeSize: number, fileSize: number) => {
-  const digest = await sha256(block)
-  const multihash = concat([[0x12, 0x20], digest])
+  const multihash = concat([[0x12, 0x20], sha256(block)])
   return { multihash, cumulativeSize: block.length + childrenCumulativeSize, fileSize }
 }
 

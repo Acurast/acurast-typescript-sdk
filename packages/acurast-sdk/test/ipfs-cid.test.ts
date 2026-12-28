@@ -32,6 +32,20 @@ describe('computeCidV0', () => {
     )
   })
 
+  // Node 18 has no `globalThis.crypto`, and browsers expose `crypto.subtle`
+  // only in secure contexts.
+  it('does not need WebCrypto', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto')!
+    Object.defineProperty(globalThis, 'crypto', { value: undefined, configurable: true })
+    try {
+      expect(await computeCidV0(new TextEncoder().encode('hello world\n'))).toBe(
+        'QmT78zSuBmuS4z925WZfrqQ1qHaJ56DQaTfyMUF7F8ff5o',
+      )
+    } finally {
+      Object.defineProperty(globalThis, 'crypto', descriptor)
+    }
+  })
+
   it('keeps a file of exactly one chunk in a single node', async () => {
     const cid = await computeCidV0(deterministicBytes(IPFS_CHUNK_SIZE))
     expect(isCidV0(cid)).toBe(true)
