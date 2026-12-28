@@ -17,6 +17,13 @@ export function suffixTxtValue(accountId: Uint8Array, suffix: string): string {
     .digest('base64')
 }
 
+/**
+ * TXT value that opens a suffix to every account: the relay accepts any
+ * deployment if this is the only value at `_acu.<suffix>`. Same hash as
+ * {@link suffixTxtValue}, over 64 zero bytes instead of an account id.
+ */
+const openSuffixTxtValue = (suffix: string): string => suffixTxtValue(new Uint8Array(64), suffix)
+
 export interface SuffixDnsCheck {
   ok: boolean
   /** One line per problem found, empty when `ok`. */
@@ -27,7 +34,8 @@ export interface SuffixDnsCheck {
  * Check the DNS records the relay needs before it serves a suffix of your own
  * (not an `acu.run` zone):
  * - a wildcard `*.<suffix>` record, so `<clientId>.<suffix>` resolves;
- * - a `_acu.<suffix>` TXT record with {@link suffixTxtValue} for `accountId`.
+ * - a `_acu.<suffix>` TXT record with {@link suffixTxtValue} for `accountId`, or
+ *   as its only record the value that opens the suffix to every account.
  *
  * Without them the relay refuses the tunnel, and the deployment runs, and is
  * paid for, without being reachable.
@@ -55,7 +63,8 @@ export async function checkSuffixDns(
   } catch {
     // No record or no zone: reported below.
   }
-  if (!records.includes(expected)) {
+  const isOpen = records.length === 1 && records[0] === openSuffixTxtValue(suffix)
+  if (!isOpen && !records.includes(expected)) {
     problems.push(
       records.length === 0
         ? `_acu.${suffix} has no TXT record: add one with the value "${expected}".`

@@ -10,26 +10,53 @@ All notable changes to `@acurast/vps` are documented here. This project follows
 - `VpsRequest.label`: serve the VPS at a name claimed on chain,
   `<label>.<suffix>`, instead of `<clientId>.<suffix>`. Checked against the
   registry's label rules and lowercased (`normalizeLabel()`, exported), then
-  passed to the bundle as `TUNNEL_LABEL`. Canary only for now
-  (`VPS_LABEL_NETWORKS`): on mainnet `buildVpsJob` throws, since `acu.run` is
-  not a zone of the name registry. Mainnet defaults (`acu.run`, one relay) are
-  unchanged.
+  passed to the bundle as `TUNNEL_LABEL`. Canary only for now: on
+  mainnet `buildVpsJob` throws, since `acu.run` is not a zone of the name
+  registry. Mainnet defaults (`acu.run`, one relay) are unchanged. A label sets `minProcessorVersions.android` to build 146
+  (1.30.0-rc2), the first version that serves labels, and cannot be combined
+  with a `domainSuffix` that is not a known label zone.
+- `VPS_LABEL_ZONES`: the zones a label can be used in, per network. Canary has
+  `canary.acu.run` (the default) and `acurast.test.acu.run`; mainnet has none.
 - `VpsRequest.domainSuffix`: override the network's default suffix. Trimmed,
   lowercased and stripped of a trailing dot, and rejected if it is not a valid
-  hostname (`normalizeDomainSuffix()`, exported).
-- `VpsDeploymentPlan.domain`: the full domain the VPS is served at.
+  hostname (`normalizeDomainSuffix()`, exported) or if it is the default suffix
+  or a label zone of the other network.
+- `VpsDeploymentPlan.domain`: the full domain the VPS is served at, and
+  `VpsDeploymentPlan.domainSuffix`: its suffix, to pass to `probeVpsReady`.
 - `VPS_DOMAIN_SUFFIX`: default suffix per network.
 - `checkSuffixDns()` and `suffixTxtValue()`: check the DNS records a suffix of
   your own needs (wildcard + `_acu` TXT for the deploying account) before
   deploying. Both normalize the suffix first, so `Example.COM.` and
-  `example.com` expect the same TXT value.
+  `example.com` expect the same TXT value. A suffix that is open to every
+  account passes too.
+- `validateVpsRequest(request)` runs the same checks without building a job.
 
 ### Changed
 
 - `buildVpsJob` always passes the suffix to the bundle
   (`DOMAIN_SUFFIX_<NETWORK>`), so `plan.domain` matches what the bundle serves.
+- The bundle sends the `started` event only once a relay has accepted the
+  tunnel. If that takes longer than 5 minutes, or if the processor serves
+  another domain than requested, it sends an `error` event.
 - Re-pinned the tunnel bundle: `TUNNEL_SCRIPT_IPFS` is now
-  `ipfs://Qma63vnDMqrdU5hHxxhGHtqr19vNQaphoHqZNQRjoSZnjJ` (sends `label` from `TUNNEL_LABEL`).
+  `ipfs://QmaNcRwX2EuE78jsbirmavERvNB6YWd386RhkaHay6sQir` (sends `label` from `TUNNEL_LABEL`).
+- **Behaviour change:** `probeVpsReady` only connects to
+  `<16 hex>.acu.run` and `<16 hex>.canary.acu.run` on port 443. Any other
+  domain, or a `port` option other than 443, returns `{ ready: false, error }`
+  without opening a connection, so a service that forwards a client-supplied
+  domain to it cannot be used as a port scanner. For a VPS on another suffix or
+  with a picked name, pass the suffix it was deployed with as the new
+  `domainSuffix` option. `ProbeOptions.port` is deprecated.
+- **Behaviour change:** `buildVpsJob` validates its request at runtime and
+  throws before generating a key: `sshKey` must be a single-line OpenSSH
+  public key (`ssh-ed25519`, `ssh-rsa`, `ecdsa-sha2-nistp256/384/521` or the
+  `sk-` variants, with a blob that encodes the same type; surrounding
+  whitespace is trimmed, spaces and tabs between the parts become one space,
+  `authorized_keys` options and extra lines are rejected), `httpPort` an integer in 1024-65535, `callbackUrl` an `https://`
+  URL without credentials, `scriptCid` `ipfs://` plus a CIDv0, `network`
+  `mainnet` or `canary`, `image` a known preset, and `label` / `domainSuffix`
+  a name the relays of the network can serve. Error messages do not
+  echo the rejected values.
 
 ## [0.2.1-beta.0]
 

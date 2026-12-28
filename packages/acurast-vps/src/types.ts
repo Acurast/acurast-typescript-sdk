@@ -12,7 +12,11 @@ export interface VpsKeypair {
 
 /** Parameters accepted in the `vps: {}` request body key */
 export interface VpsRequest {
-  /** SSH public key installed into dropbear's authorized_keys */
+  /**
+   * SSH public key installed into dropbear's authorized_keys: one OpenSSH
+   * public key line (`<type> <base64> [comment]`). Multi-line values and
+   * `authorized_keys` options are rejected.
+   */
   sshKey: string
   /** Image preset (default: 'ubuntu') */
   image?: VpsImageName
@@ -35,29 +39,39 @@ export interface VpsRequest {
   /** Target network (default: 'mainnet') */
   network?: 'mainnet' | 'canary'
   /**
-   * Name claimed on chain in the zone `domainSuffix` (e.g. `myapp`). The VPS is
-   * then served at `<label>.<domainSuffix>` instead of `<clientId>.<domainSuffix>`.
+   * Name claimed on chain (e.g. `myapp`) in the zone given by `domainSuffix`, by
+   * default `canary.acu.run`. The VPS is then served at `<label>.<suffix>`
+   * instead of `<clientId>.<suffix>`.
    * The deploying account must own the name, or the relay refuses the tunnel.
    * Checked against the registry's label rules and lowercased. Canary only for
-   * now (`VPS_LABEL_NETWORKS`): `buildVpsJob` throws if it is set on mainnet.
+   * now: `buildVpsJob` throws if it is set on mainnet, or together with a
+   * `domainSuffix` that is not in `VPS_LABEL_ZONES` for the network.
+   *
+   * Every deployment orders a new Let's Encrypt certificate for the same name.
+   * Let's Encrypt normally issues at most 5 per name in 7 days, so redeploying
+   * one label more often than that can leave the VPS unreachable.
    */
   label?: string
   /**
    * Tunnel domain suffix (default: `acu.run` on mainnet,
    * `canary.acu.run` on canary). A suffix of your own needs the DNS records
    * described in the tunnel docs (wildcard to the relays + `_acu` TXT record).
+   * The default suffix and the label zones of the other network are rejected.
    */
   domainSuffix?: string
-  /** Override tunnel script IPFS CID (mainly for testing) */
+  /** Override tunnel script IPFS CID (mainly for testing); must be `ipfs://Qm...` */
   scriptCid?: string
-  /** Optional webhook URL — receives `log`/`started`/`error` JSON events from the tunnel bundle. */
+  /**
+   * Optional webhook URL — receives `log`/`started`/`error` JSON events from
+   * the tunnel bundle. Must be `https://`.
+   */
   callbackUrl?: string
   /**
    * If set, install sslh in the bundle and expose an HTTP endpoint on the
    * same subdomain via protocol multiplexing. The VPS domain
    * then serves both SSH (via the ProxyCommand recipe) and plain HTTP on this
    * port. Small (~200ms) connect-time delay for SSH; no effect on HTTP.
-   * Must be >= 1024 (proot sandbox constraint).
+   * Must be an integer in 1024-65535 (proot sandbox constraint).
    */
   httpPort?: number
   /**
@@ -96,6 +110,8 @@ export interface VpsDeploymentPlan {
    * SSH: ssh -o ProxyCommand='openssl s_client -quiet -servername <domain> -connect <domain>:443' root@<domain>
    */
   domain: string
+  /** Suffix of `domain`: pass it to `probeVpsReady` as `domainSuffix` */
+  domainSuffix: string
   /** Env vars to inject via @acurast/sdk setEnvVars after job is matched */
   envVars: { key: string; value: string }[]
 }

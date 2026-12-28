@@ -7,13 +7,9 @@ import {
 } from '@acurast/sdk/types'
 import { generateTunnelKeypair, computeClientId } from './keypair.js'
 import { VPS_IMAGE_PRESETS } from './images.js'
-import {
-  VPS_DOMAIN_SUFFIX,
-  VPS_LABEL_NETWORKS,
-  normalizeDomainSuffix,
-  normalizeLabel,
-} from './domain.js'
+import { resolveVpsDomain } from './domain.js'
 import type { VpsRequest, VpsDeploymentPlan } from './types.js'
+import { validateSshKey, validateVpsRequest } from './validate.js'
 
 /**
  * IPFS CID of the tunnel bundle shipped in `../tunnel/` (start.sh + tunnel.py +
@@ -27,13 +23,30 @@ import type { VpsRequest, VpsDeploymentPlan } from './types.js'
  * publish. The interface in this file and the script version are then locked
  * together per `@acurast/vps` release.
  */
-export const TUNNEL_SCRIPT_IPFS = 'ipfs://Qma63vnDMqrdU5hHxxhGHtqr19vNQaphoHqZNQRjoSZnjJ'
+export const TUNNEL_SCRIPT_IPFS = 'ipfs://QmaNcRwX2EuE78jsbirmavERvNB6YWd386RhkaHay6sQir'
+
+/**
+ * Minimum Android build. 128 = 1.26.0, the first version with
+ * secondaryLocalAddr tunnel support. 146 = 1.30.0-rc2, the first one that knows
+ * the tunnel label: older versions ignore it and serve `<clientId>.<suffix>`.
+ * Raw build numbers avoid depending on the SDK's bundled version map, which
+ * lags the on-chain release cadence.
+ */
+const MIN_ANDROID_BUILD = 128
+const MIN_ANDROID_BUILD_WITH_LABEL = 146
 
 /**
  * Build a VPS deployment plan from a `vps: {}` request body:
  * 1. Generates a P-256 keypair and precomputes the tunnel clientId
  * 2. Constructs the Acurast JobRegistration for the Shell/tunnel runtime
  * 3. Returns env vars to inject after the job is matched
+ *
+ * The request is validated first (see {@link validateVpsRequest}): `sshKey`
+ * must be a single-line OpenSSH public key of a supported type, `httpPort` an
+ * integer in 1024-65535, `callbackUrl` an `https://` URL, `scriptCid` an
+ * `ipfs://Qm...` CIDv0, `network` / `image` known values, and `label` /
+ * `domainSuffix` a name the relays of the network can serve. Invalid input
+ * throws before any key is generated.
  *
  * Usage:
  *   const plan = buildVpsJob({ sshKey: '...', reward: 48_686_320_000, image: 'ubuntu' })
@@ -42,6 +55,8 @@ export const TUNNEL_SCRIPT_IPFS = 'ipfs://Qma63vnDMqrdU5hHxxhGHtqr19vNQaphoHqZNQ
  *   return { domain: `https://${plan.domain}`, txHash }
  */
 export function buildVpsJob(options: VpsRequest): VpsDeploymentPlan {
+  validateVpsRequest(options)
+
   const scriptCid = options.scriptCid ?? TUNNEL_SCRIPT_IPFS
   if (!scriptCid) {
     throw new Error(
@@ -52,16 +67,7 @@ export function buildVpsJob(options: VpsRequest): VpsDeploymentPlan {
   const imageName = options.image ?? 'ubuntu'
   const image = VPS_IMAGE_PRESETS[imageName]
 
-  const network = options.network ?? 'mainnet'
-  const label = options.label !== undefined ? normalizeLabel(options.label) : undefined
-  if (label && !VPS_LABEL_NETWORKS.includes(network)) {
-    throw new Error(
-      `Picked names (label) are not supported on ${network} yet: the relay would refuse the tunnel. Deploy without a label.`,
-    )
-  }
-  const domainSuffix = options.domainSuffix?.trim()
-    ? normalizeDomainSuffix(options.domainSuffix)
-    : VPS_DOMAIN_SUFFIX[network]
+  const { network, label, domainSuffix } = resolveVpsDomain(options)
   // tunnel.py reads the suffix from DOMAIN_SUFFIX_<NETWORK>.
   const domainSuffixEnv = `DOMAIN_SUFFIX_${network.toUpperCase()}`
 
@@ -96,10 +102,9 @@ export function buildVpsJob(options: VpsRequest): VpsDeploymentPlan {
     // unset VpsRequest.minProcessorReputation maps to the no-filter default).
     minProcessorReputation: options.minProcessorReputation ?? 0,
     maxCostPerExecution: options.reward,
-    // buildNumber 128 = Android 1.26.0 (first version with secondaryLocalAddr
-    // tunnel support). Passing the raw number avoids depending on the SDK's
-    // bundled version map, which lags the on-chain release cadence.
-    minProcessorVersions: { android: 128 },
+    minProcessorVersions: {
+      android: label === undefined ? MIN_ANDROID_BUILD : MIN_ANDROID_BUILD_WITH_LABEL,
+    },
     includeEnvironmentVariables: [
       'TUNNEL_KEY',
       'SSH_AUTHORIZED_KEY',
@@ -121,7 +126,7 @@ export function buildVpsJob(options: VpsRequest): VpsDeploymentPlan {
 
   const envVars = [
     { key: 'TUNNEL_KEY', value: tunnelKey.privateKeyPkcs8.toString('base64') },
-    { key: 'SSH_AUTHORIZED_KEY', value: options.sshKey },
+    { key: 'SSH_AUTHORIZED_KEY', value: validateSshKey(options.sshKey) },
     // tunnel.py picks the relay set from NETWORK; without this it exits 1
     { key: 'NETWORK', value: network },
     // Always sent, so the bundle serves the domain returned here even if its
@@ -138,5 +143,5 @@ export function buildVpsJob(options: VpsRequest): VpsDeploymentPlan {
     envVars.push({ key: 'HTTP_PORT', value: String(options.httpPort) })
   }
 
-  return { config, job, tunnelKey, clientId, domain, envVars }
+  return { config, job, tunnelKey, clientId, domain, domainSuffix, envVars }
 }

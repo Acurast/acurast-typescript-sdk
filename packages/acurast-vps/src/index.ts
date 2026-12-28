@@ -2,9 +2,10 @@ export { buildVpsJob, TUNNEL_SCRIPT_IPFS } from './job.js'
 export { generateTunnelKeypair, computeClientId } from './keypair.js'
 export { VPS_IMAGES, VPS_IMAGE_PRESETS } from './images.js'
 export { probeVpsReady } from './probe.js'
+export { validateVpsRequest } from './validate.js'
 export {
   VPS_DOMAIN_SUFFIX,
-  VPS_LABEL_NETWORKS,
+  VPS_LABEL_ZONES,
   normalizeLabel,
   normalizeDomainSuffix,
 } from './domain.js'
