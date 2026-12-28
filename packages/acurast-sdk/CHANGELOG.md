@@ -11,6 +11,8 @@
 - `ZipFolderOptions` (`includeDotfiles`, `exclude`), accepted by `zipFolder` as an optional last argument and by `deployProject` as `options.bundle`.
 - **`validateRpcEndpoint`**, `isLoopbackHost` and the `RpcEndpointOptions` type (`@acurast/sdk/chain`, `@acurast/sdk/browser`). `AcurastService` takes `RpcEndpointOptions` as an optional second constructor argument, and `SetEnvVarsOptions`, `DeployProjectOptions`, `DeployProjectBrowserOptions` and `DeployProjectCoreOptions` accept `allowInsecureRpcEndpoint`.
 
+- **`JobEnvironmentCrypto`** (`@acurast/sdk/chain`, `@acurast/sdk/browser`) encrypts job env vars with only a `KeyStore`, without an `AcurastService`. `encryptEnvironment(variables, processorKey)` returns a complete `JobEnvironmentEncrypted`. `JobEnvironmentService` keeps its API and key storage ids, uses this class internally and exposes it as `service.crypto`.
+
 ### Changed
 
 - **Behaviour change: dotfiles are no longer bundled.** When a folder is deployed, `zipFolder` now leaves out every file or folder whose name starts with `.` (`.env`, `.git/`, `.npmrc`, `.acurast/`, ...), because the bundle is pinned publicly on IPFS. Below `node_modules`, only `.env*`, `.npmrc`, `.yarnrc*`, `.netrc`, `.git`, `.cache` and `.acurast` are left out, so generated code such as `node_modules/.prisma/client` still ships. It warns with the list of excluded paths. Projects that need dotfiles at runtime must set `includeDotfiles: true`. Single-file deployments are unaffected.
@@ -22,6 +24,8 @@
 
 ### Fixed
 
+- Env var encryption works in browser bundles that alias `crypto` to `crypto-browserify`. That module has no `subtle`, so the key derivation threw. HKDF now uses `@noble/hashes` and needs no Web Crypto; the derived keys are the same as before.
+- `JobEnvironmentService` always sends the public key that belongs to the private key it encrypts with. It used to send the stored public key, so if that one belonged to another private key (for example after calling `setPrivateKey` without `setPublicKey`), the processor could not decrypt the env vars. If no public key was stored, the processor was skipped.
 - `setEnvVars` (via `JobEnvironmentService.setEnvironmentVariablesMulti`) now throws instead of submitting an empty `setEnvironments` extrinsic and reporting success when none of the assigned processors has a usable encryption key.
 - `uploadScript` no longer rethrows the raw `AxiosError` when the pinning request fails. That error kept the request config, so logging it (or `util.inspect` / `JSON.stringify` of it) exposed the `Authorization: Bearer <apiKey>` header. Both `uploadScript` and `uploadBlob` now reject with an `Error` (`name: 'IpfsUploadError'`) whose message holds the HTTP status, status text and a short, redacted excerpt of the response body (or the network error code), with a numeric `status` property when a response was received and no `cause`, config or request attached. The API key is removed from the message if the service or the HTTP client echoes it.
 - `uploadScript` and `uploadBlob` no longer trust the CID returned by the pinning service: a missing or malformed CID (previously returned as `ipfs://undefined`) or a CID that does not match the uploaded bytes now throws.
