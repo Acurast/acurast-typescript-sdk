@@ -1,6 +1,8 @@
 import AdmZip from 'adm-zip'
+import { createHash } from 'crypto'
 import { existsSync, mkdirSync, statSync } from 'fs'
 import { join, posix } from 'path'
+import { isValidProjectName, PROJECT_NAME_RULE } from '../types/project-name.js'
 import { NOOP_LOGGER, type Logger } from './logger.js'
 
 export { createManifest } from './manifest.js'
@@ -29,6 +31,26 @@ export interface ZipFolderOptions {
   exclude?: (relPath: string) => boolean
 }
 
+/** Names that are used as the bundle file name without changes. */
+const SAFE_FILE_NAME = /^[A-Za-z0-9._-]{1,64}$/
+
+/**
+ * Path of the bundle in `outputFolder`. The deployment name usually comes from
+ * `acurast.json`: a name like `../../x` is rejected, and a name that is not a
+ * plain file name (`@scope/app`, `My Project`) is turned into one. The hash
+ * keeps names apart that only differ in the replaced characters.
+ */
+const bundlePath = (outputFolder: string, deploymentName: string): string => {
+  if (!isValidProjectName(deploymentName)) {
+    throw new Error(`Invalid deployment name: ${PROJECT_NAME_RULE}.`)
+  }
+  if (SAFE_FILE_NAME.test(deploymentName)) return join(outputFolder, `${deploymentName}.zip`)
+
+  const readable = deploymentName.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 64)
+  const hash = createHash('sha256').update(deploymentName).digest('hex').slice(0, 12)
+  return join(outputFolder, `${readable}-${hash}.zip`)
+}
+
 /** Dot entries that are left out even below `node_modules`. */
 const SENSITIVE_DOT_ENTRY = /^\.(env.*|npmrc|yarnrc.*|netrc|git|cache|acurast)$/i
 
@@ -46,7 +68,9 @@ export const checkIsFolder = async (path: string): Promise<boolean> => {
 
 /**
  * Bundle `input` (a file or a folder) together with `manifest` into
- * `<outputFolder>/<deploymentName>.zip`.
+ * `<outputFolder>/<deploymentName>.zip`. Characters other than `A-Z`, `a-z`,
+ * `0-9`, `.`, `_` and `-` are replaced in the file name (use the returned
+ * `zipPath`); names with `.` or `..` path segments are rejected.
  *
  * When `input` is a folder, dotfiles and dot-folders are excluded by default
  * (see {@link ZipFolderOptions}); a warning lists what was left out.
@@ -61,6 +85,8 @@ export const zipFolder = async (
   logger: Logger = NOOP_LOGGER,
   options: ZipFolderOptions = {},
 ): Promise<{ zipPath: string }> => {
+  const zipPath = bundlePath(outputFolder, deploymentName)
+
   if (!existsSync(input)) {
     throw new Error(`Input folder ${input} does not exist`)
   }
@@ -138,7 +164,6 @@ export const zipFolder = async (
       : ((S_IFREG | (executable ? 0o755 : 0o644)) << 16) >>> 0
   })
 
-  const zipPath = `${outputFolder}/${deploymentName}.zip`
   logger.debug(`zipPath: ${zipPath}`)
 
   // Write synchronously. The callback form of writeZip is asynchronous, and

@@ -17,10 +17,65 @@ export interface VpsProbeResult {
 }
 
 export interface ProbeOptions {
-  /** Tunnel port. Defaults to 443. */
+  /**
+   * Tunnel port. Only 443 is accepted; any other value makes the probe return
+   * `{ ready: false }` without connecting.
+   *
+   * @deprecated The tunnel is always served on 443. Kept for compatibility.
+   */
   port?: number
   /** Overall probe deadline. Defaults to 10 000 ms. */
   timeoutMs?: number
+  /**
+   * Domain suffix the VPS was deployed with, e.g. `vps.example.com`, or
+   * `canary.acu.run` for a picked name. Any single label under it is probed,
+   * instead of only clientIds under the default suffixes.
+   *
+   * Take it from your own configuration or deployment plan, never from the
+   * client that asks for the probe: it decides which hosts are connected to.
+   */
+  domainSuffix?: string
+}
+
+/** The only port the Acurast tunnel relay serves VPS domains on. */
+const TUNNEL_PORT = 443
+
+/**
+ * VPS tunnel domains: `<clientId>.acu.run` (mainnet) or
+ * `<clientId>.canary.acu.run`, where the clientId is 16 lowercase hex digits
+ * (see `computeClientId`).
+ */
+const VPS_DOMAIN = /^[0-9a-f]{16}\.(?:canary\.)?acu\.run$/
+
+/** One DNS label: a tunnel clientId or a picked name. */
+const DNS_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
+
+/** Whether `suffix` is a hostname of at least two labels that is not an IP address. */
+const isDomainSuffix = (suffix: string): boolean => {
+  const labels = suffix.split('.')
+  return (
+    suffix.length <= 253 &&
+    labels.length >= 2 &&
+    labels.every((label) => DNS_LABEL.test(label)) &&
+    /[a-z]/.test(labels[labels.length - 1])
+  )
+}
+
+/**
+ * True when `domain` is a VPS tunnel domain that {@link probeVpsReady} may
+ * connect to: a clientId under the default `acu.run` suffixes or, if
+ * `domainSuffix` is given, exactly one label under that suffix.
+ */
+export const isVpsDomain = (domain: string, domainSuffix?: string): boolean => {
+  if (typeof domain !== 'string') return false
+  if (domainSuffix === undefined) return VPS_DOMAIN.test(domain)
+
+  const suffix = domainSuffix.trim().toLowerCase().replace(/\.$/, '')
+  return (
+    isDomainSuffix(suffix) &&
+    domain.endsWith(`.${suffix}`) &&
+    DNS_LABEL.test(domain.slice(0, -(suffix.length + 1)))
+  )
 }
 
 /**
@@ -31,6 +86,12 @@ export interface ProbeOptions {
  * 2. Read the plaintext bytes the tunnel forwards from dropbear.
  * 3. Match the `SSH-` protocol banner.
  *
+ * Only `<16 hex>.acu.run` and `<16 hex>.canary.acu.run` on port 443 are
+ * probed, or `<label>.<domainSuffix>` if `options.domainSuffix` is set. Any
+ * other domain or port returns `{ ready: false, error }` without
+ * opening a connection, so an endpoint that forwards a client-supplied domain
+ * cannot be used to scan other hosts or ports.
+ *
  * Returns `{ ready: false, error }` on any failure so callers can just poll
  * on an interval without try/catch. The agent's `/vps/probe` endpoint wraps
  * this so clients can drive their own retry loop instead of the agent
@@ -40,8 +101,21 @@ export const probeVpsReady = (
   domain: string,
   options: ProbeOptions = {},
 ): Promise<VpsProbeResult> => {
-  const port = options.port ?? 443
+  const port = options.port ?? TUNNEL_PORT
   const timeoutMs = options.timeoutMs ?? 10_000
+
+  if (!isVpsDomain(domain, options.domainSuffix)) {
+    return Promise.resolve({
+      ready: false,
+      error:
+        options.domainSuffix === undefined
+          ? 'invalid domain: expected <16 hex>.acu.run or <16 hex>.canary.acu.run'
+          : 'invalid domain: expected a single label under domainSuffix',
+    })
+  }
+  if (port !== TUNNEL_PORT) {
+    return Promise.resolve({ ready: false, error: `invalid port: only ${TUNNEL_PORT} is allowed` })
+  }
 
   return new Promise<VpsProbeResult>((resolve) => {
     let settled = false
