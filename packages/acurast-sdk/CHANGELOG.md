@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.7.0
 
 **Check before upgrading:** folder deployments no longer include dotfiles, and plaintext `ws://` RPC endpoints on remote hosts are rejected. A dotfile that your code only reads at runtime is missing from the bundle without an error at deploy time. See "Changed" below for both changes and how to opt out.
 
@@ -10,7 +10,6 @@
 - `IpfsUploadOptions.verifyCid` (default `true`) to opt out of the CID comparison for pinning services with a different DAG layout.
 - `ZipFolderOptions` (`includeDotfiles`, `exclude`), accepted by `zipFolder` as an optional last argument and by `deployProject` as `options.bundle`.
 - **`validateRpcEndpoint`**, `isLoopbackHost` and the `RpcEndpointOptions` type (`@acurast/sdk/chain`, `@acurast/sdk/browser`). `AcurastService` takes `RpcEndpointOptions` as an optional second constructor argument, and `SetEnvVarsOptions`, `DeployProjectOptions`, `DeployProjectBrowserOptions` and `DeployProjectCoreOptions` accept `allowInsecureRpcEndpoint`.
-
 - **`JobEnvironmentCrypto`** (`@acurast/sdk/chain`, `@acurast/sdk/browser`) encrypts job env vars with only a `KeyStore`, without an `AcurastService`. `encryptEnvironment(variables, processorKey)` returns a complete `JobEnvironmentEncrypted`. `JobEnvironmentService` keeps its API and key storage ids, uses this class internally and exposes it as `service.crypto`.
 
 ### Changed

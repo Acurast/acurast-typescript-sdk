@@ -12,9 +12,10 @@ All notable changes to `@acurast/vps` are documented here. This project follows
   registry's label rules and lowercased (`normalizeLabel()`, exported), then
   passed to the bundle as `TUNNEL_LABEL`. Canary only for now: on
   mainnet `buildVpsJob` throws, since `acu.run` is not a zone of the name
-  registry. Mainnet defaults (`acu.run`, one relay) are unchanged. A label sets `minProcessorVersions.android` to build 146
-  (1.30.0-rc2), the first version that serves labels, and cannot be combined
-  with a `domainSuffix` that is not a known label zone.
+  registry. Mainnet defaults (`acu.run`, one relay) are unchanged. A label sets
+  `minProcessorVersions.android` to build 146 (1.30.0-rc2), the first version
+  that serves labels, and cannot be combined with a `domainSuffix` that is not
+  a known label zone.
 - `VPS_LABEL_ZONES`: the zones a label can be used in, per network. Canary has
   `canary.acu.run` (the default) and `acurast.test.acu.run`; mainnet has none.
 - `VpsRequest.domainSuffix`: override the network's default suffix. Trimmed,
