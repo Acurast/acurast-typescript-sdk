@@ -1,5 +1,46 @@
 # Changelog
 
+## Unreleased
+
+**Check before upgrading:** folder deployments no longer include dotfiles, and plaintext `ws://` RPC endpoints on remote hosts are rejected. A dotfile that your code only reads at runtime is missing from the bundle without an error at deploy time. See "Changed" below for both changes and how to opt out.
+
+### Added
+
+- **`computeCidV0`** (`@acurast/sdk/ipfs`, `@acurast/sdk/browser`) computes the CIDv0 kubo assigns to a file with the default importer settings, plus the `isCidV0` / `isWellFormedCid` format checks.
+- `IpfsUploadOptions.verifyCid` (default `true`) to opt out of the CID comparison for pinning services with a different DAG layout.
+- `ZipFolderOptions` (`includeDotfiles`, `exclude`), accepted by `zipFolder` as an optional last argument and by `deployProject` as `options.bundle`.
+- **`validateRpcEndpoint`**, `isLoopbackHost` and the `RpcEndpointOptions` type (`@acurast/sdk/chain`, `@acurast/sdk/browser`). `AcurastService` takes `RpcEndpointOptions` as an optional second constructor argument, and `SetEnvVarsOptions`, `DeployProjectOptions`, `DeployProjectBrowserOptions` and `DeployProjectCoreOptions` accept `allowInsecureRpcEndpoint`.
+
+### Changed
+
+- **Behaviour change: dotfiles are no longer bundled.** When a folder is deployed, `zipFolder` now leaves out every file or folder whose name starts with `.` (`.env`, `.git/`, `.npmrc`, `.acurast/`, ...), because the bundle is pinned publicly on IPFS. Below `node_modules`, only `.env*`, `.npmrc`, `.yarnrc*`, `.netrc`, `.git`, `.cache` and `.acurast` are left out, so generated code such as `node_modules/.prisma/client` still ships. It warns with the list of excluded paths. Projects that need dotfiles at runtime must set `includeDotfiles: true`. Single-file deployments are unaffected.
+- **`deployProject` checks the entrypoint.** When a folder is deployed, it now throws before the upload if `entrypoint` is not in the bundle, instead of registering a job that cannot start. For the Shell runtime, an entrypoint that is not in the folder only logs a warning, because it can be a binary of the image.
+- **Behaviour change: insecure RPC endpoints are rejected.** Env vars are encrypted to processor keys read from the RPC endpoint, so a plaintext connection lets an attacker on the network path substitute their own key. `new AcurastService(endpoint)`, `setEnvVars`, `deployProject`, `deployProjectBrowser` and `deployProjectCore` now throw before connecting unless the endpoint is `wss://`, or `ws://` on a loopback host (`localhost`, `127.0.0.0/8`, `[::1]`). Plaintext `ws://` to other hosts requires `allowInsecureRpcEndpoint: true`. Malformed URLs, other schemes and URLs with embedded credentials are always rejected. `setEnvVars` validates the endpoint even when there are no env vars to set. The deploy functions check the endpoint first, before bundling, uploading to IPFS or registering the job, and pass the opt-in on to the env-var step. The README now documents that the RPC endpoint is trusted with env-var confidentiality.
+- **Behaviour change: `projectName` can no longer point outside a folder.** `validateConfig` and `zipFolder` reject names with empty, `.` or `..` path segments, `\` or control characters, and names longer than 214 characters; previously a name like `../../x` wrote `x.zip` above the output folder. Scoped names (`@scope/app`) and names with spaces keep working. The bundle file name is now always a plain file name directly in the output folder: for names with characters other than `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, or with more than 64 characters, it is a shortened name plus a hash, so use the `zipPath` that `zipFolder` returns.
+- **Behaviour change: stricter config validation.** `validateConfig` now checks `processorWhitelist` entries and `assignmentStrategy.instantMatch[].processor` as addresses (an SS58 address with a valid checksum, or a `0x`-prefixed 32-byte hex account id); previously every string was accepted. `image.url` must be an `https://` URL and `image.sha256` 64 hexadecimal characters. When `onlyAttestedDevices` is `false` and `includeEnvironmentVariables` is not empty, an additional warning note says the env vars will be decrypted on unattested devices.
+- **Behaviour change: `fetchDeviceVersions` only adds entries.** The downloaded table no longer overwrites bundled (or previously fetched) build numbers. A new entry is accepted only if its build number is higher than every known build of that platform, its version string is not already mapped, and keys and values are well formed (`1.2.3` or `1.2.3-rc1`); anything else is ignored. A response that is not a JSON object throws. This keeps a modified remote file from changing what an existing `minProcessorVersions` version string resolves to.
+
+### Fixed
+
+- `setEnvVars` (via `JobEnvironmentService.setEnvironmentVariablesMulti`) now throws instead of submitting an empty `setEnvironments` extrinsic and reporting success when none of the assigned processors has a usable encryption key.
+- `uploadScript` no longer rethrows the raw `AxiosError` when the pinning request fails. That error kept the request config, so logging it (or `util.inspect` / `JSON.stringify` of it) exposed the `Authorization: Bearer <apiKey>` header. Both `uploadScript` and `uploadBlob` now reject with an `Error` (`name: 'IpfsUploadError'`) whose message holds the HTTP status, status text and a short, redacted excerpt of the response body (or the network error code), with a numeric `status` property when a response was received and no `cause`, config or request attached. The API key is removed from the message if the service or the HTTP client echoes it.
+- `uploadScript` and `uploadBlob` no longer trust the CID returned by the pinning service: a missing or malformed CID (previously returned as `ipfs://undefined`) or a CID that does not match the uploaded bytes now throws.
+- `uploadScript` no longer stages the content in a fixed `temp_script.js` in the working directory, so concurrent uploads cannot receive each other's CID.
+- `zipFolder` output no longer depends on the machine's timezone: entries were stamped with a UTC instant that adm-zip converts to local DOS date/time, so the zip bytes (and the IPFS CID) differed per `TZ`. Bundles are now identical everywhere and match what a UTC machine produced before.
+- `zipFolder` output no longer depends on file permissions on disk either: adm-zip copied each file's mode into the zip, so a checkout with umask 000 (as on CI runners) produced different bytes than one with umask 022. Entries are now stored as 755 (folders and executable files) or 644 (everything else), which matches what a umask 022 checkout produced before.
+
+## 1.6.1
+
+### Fixed
+
+- **Env var encryption for about 1 in 256 processors** — the ECDH shared secret lost its leading zero byte when it started with `0x00`, so the SDK derived a different AES key than the processor. The processor could not decrypt the env values (`BAD_DECRYPT`) and every execution on it failed. The secret is now always padded to 32 bytes. Env values already written for an affected processor stay unreadable and must be set again with this version.
+- `editScript` sends the full `ipfs://` URL. It used to strip the prefix, and the chain rejected every update with `InvalidScriptValue`.
+- `transferEditor` passes the new editor as the plain address (or `null` to clear it). The `{ Some: address }` form could not be encoded and threw `Unknown type passed to AccountId constructor`.
+
+### Changed
+
+- `editScript` and `transferEditor` accept an `AcurastSigner` (keypair or injected wallet signer) instead of only a `KeyringPair`.
+
 ## 1.6.0
 
 ### Added
