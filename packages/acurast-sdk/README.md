@@ -41,6 +41,10 @@ Also exports `zipFolder`, `createManifest`, `checkIsFolder`, and a `Logger` inte
 
 When `fileUrl` is a folder, it is zipped and pinned **publicly** on IPFS, and the CID is written on chain. Anything in the bundle can be read by anyone and cannot be withdrawn. To avoid leaking secrets, files and folders whose name starts with `.` (`.env`, `.git/`, `.npmrc`, `.acurast/`, ...) are left out by default, at any depth. A warning lists what was excluded, and the bundled files are logged at debug level.
 
+Below `node_modules`, dot entries are kept, because packages load code from them (e.g. `node_modules/.prisma/client`). Only `.env*`, `.npmrc`, `.yarnrc*`, `.netrc`, `.git`, `.cache` and `.acurast` are left out there.
+
+`deployProject` fails before the upload if the `entrypoint` is not in the bundle, for example `.output/server/index.mjs` without `includeDotfiles`. Other files that your code reads at runtime are not checked, so look at the warning after upgrading. For the Shell runtime, where the entrypoint can be a binary of the image, an entrypoint that is not in the folder only logs a warning.
+
 Use the `bundle` option of `deployProject` (or the last argument of `zipFolder`) to change this:
 
 ```typescript

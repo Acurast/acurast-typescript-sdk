@@ -11,7 +11,13 @@ import type { KeyStore } from '../chain/key-store.js'
 import type { AcurastSigner } from '../chain/signer.js'
 import type { TransactionQueue } from '../chain/tx-queue.js'
 import { uploadScript, type IpfsUploadOptions } from '../ipfs/upload.js'
-import { zipFolder, createManifest, checkIsFolder, type ZipFolderOptions } from './bundle.js'
+import {
+  zipFolder,
+  createManifest,
+  checkIsFolder,
+  checkEntrypointBundled,
+  type ZipFolderOptions,
+} from './bundle.js'
 import { NOOP_LOGGER, type Logger } from './logger.js'
 import { deployProjectCore } from './deploy-core.js'
 
@@ -63,7 +69,7 @@ export interface DeployProjectOptions {
   /**
    * Controls which files of a local `fileUrl` folder are bundled. By default
    * dotfiles and dot-folders (`.env`, `.git/`, `.acurast/`, ...) are excluded,
-   * because the bundle is pinned publicly on IPFS. See {@link ZipFolderOptions}.
+   * except below `node_modules`, because the bundle is pinned publicly on IPFS. See {@link ZipFolderOptions}.
    */
   bundle?: ZipFolderOptions
 }
@@ -122,6 +128,13 @@ export const deployProject = async (
       logger,
       options.bundle,
     )
+
+    if (isFolder) {
+      checkEntrypointBundled(zipPath, cfg.fileUrl, entrypoint, {
+        allowMissing: cfg.runtime === DeploymentRuntime.Shell,
+        logger,
+      })
+    }
 
     if (options.transformBundle) {
       zipPath = await options.transformBundle({ zipPath, entrypoint })

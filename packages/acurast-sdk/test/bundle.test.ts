@@ -70,6 +70,7 @@ describe('zipFolder', () => {
       'index.js',
       'lib/util.js',
       'manifest.json',
+      'node_modules/.bin/x',
       'node_modules/pkg/index.js',
       'sub/visible.txt',
     ])
@@ -78,13 +79,43 @@ describe('zipFolder', () => {
     expect(warnings[0]).toContain('.env')
     expect(warnings[0]).toContain('.git')
     expect(warnings[0]).toContain('sub/.secret')
-    expect(warnings[0]).toContain('node_modules/.bin')
     // Only the topmost excluded path is listed, not every file inside it.
     expect(warnings[0]).not.toContain('.git/config')
-    expect(warnings[0]).not.toContain('node_modules/.bin/x')
 
     expect(debug).toContain('bundling: index.js')
     expect(debug).toContain('bundling: node_modules/pkg/index.js')
+  })
+
+  it('keeps dot entries below node_modules, except ones that can hold secrets', async () => {
+    writeTree(input, {
+      'node_modules/.prisma/client/index.js': 'module.exports = {}',
+      'node_modules/pkg/.config/default.json': '{}',
+      'packages/a/node_modules/.prisma/client/index.js': 'module.exports = {}',
+      'node_modules/.env': 'SECRET=1',
+      'node_modules/pkg/.env.local': 'SECRET=1',
+      'node_modules/pkg/.npmrc': '//registry/:_authToken=x',
+      'node_modules/pkg/.git/config': '[remote]',
+      'node_modules/.cache/babel/x.json': '{}',
+      'node_modules/pkg/.acurast/keys.json': '{}',
+      '.hidden/node_modules/pkg/index.js': 'module.exports = 1',
+    })
+    const { logger, warnings } = recordingLogger()
+    const { zipPath } = await zipFolder(input, out, MANIFEST, 'bundle', logger)
+
+    expect(fileEntries(zipPath)).toEqual([
+      'index.js',
+      'lib/util.js',
+      'manifest.json',
+      'node_modules/.bin/x',
+      'node_modules/.prisma/client/index.js',
+      'node_modules/pkg/.config/default.json',
+      'node_modules/pkg/index.js',
+      'packages/a/node_modules/.prisma/client/index.js',
+      'sub/visible.txt',
+    ])
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toContain('node_modules/pkg/.npmrc')
+    expect(warnings[0]).not.toContain('.prisma')
   })
 
   it('includes dotfiles when includeDotfiles is set', async () => {
