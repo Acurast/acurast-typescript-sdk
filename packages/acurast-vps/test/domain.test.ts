@@ -1,4 +1,5 @@
 import { generateKeyPairSync } from 'node:crypto'
+import { VPS_DOMAIN_SUFFIX, VPS_LABEL_ZONES } from '../src/index.js'
 import { buildVpsJob } from '../src/job.js'
 import { isVpsDomain } from '../src/probe.js'
 import { validateVpsRequest } from '../src/validate.js'
@@ -47,6 +48,21 @@ describe('buildVpsJob domain', () => {
     expect(plan.config.includeEnvironmentVariables).toContain('TUNNEL_LABEL')
   })
 
+  it('serves a label in another zone of the network', () => {
+    const plan = buildVpsJob(
+      request({ network: 'canary', label: 'myapp', domainSuffix: 'Acurast.test.acu.run.' }),
+    )
+    expect(plan.domain).toBe('myapp.acurast.test.acu.run')
+    expect(plan.domainSuffix).toBe('acurast.test.acu.run')
+    expect(env(plan, 'DOMAIN_SUFFIX_CANARY')).toBe('acurast.test.acu.run')
+    expect(env(plan, 'TUNNEL_LABEL')).toBe('myapp')
+  })
+
+  it('serves the clientId in another zone of the network', () => {
+    const plan = buildVpsJob(request({ network: 'canary', domainSuffix: 'acurast.test.acu.run' }))
+    expect(plan.domain).toBe(`${plan.clientId}.acurast.test.acu.run`)
+  })
+
   it('normalizes a custom suffix', () => {
     const plan = buildVpsJob(request({ domainSuffix: ' VPS.Example.com. ' }))
     expect(plan.domainSuffix).toBe('vps.example.com')
@@ -56,6 +72,10 @@ describe('buildVpsJob domain', () => {
   it.each([
     ['a default domain', { network: 'canary' }],
     ['a label', { network: 'canary', label: 'myapp' }],
+    [
+      'a label in another zone',
+      { network: 'canary', label: 'myapp', domainSuffix: 'acurast.test.acu.run' },
+    ],
     ['a custom suffix', { domainSuffix: 'vps.example.com' }],
   ])('returns a suffix the probe accepts for %s', (_name, overrides) => {
     const plan = buildVpsJob(request(overrides))
@@ -70,28 +90,54 @@ describe('buildVpsJob domain', () => {
   })
 })
 
+describe('VPS_LABEL_ZONES', () => {
+  it('lists the label zones per network', () => {
+    expect(VPS_LABEL_ZONES).toEqual({
+      mainnet: [],
+      canary: ['canary.acu.run', 'acurast.test.acu.run'],
+    })
+  })
+
+  it('contains the default suffix of every network that supports labels', () => {
+    for (const network of ['mainnet', 'canary'] as const) {
+      const zones = VPS_LABEL_ZONES[network]
+      if (zones.length > 0) expect(zones).toContain(VPS_DOMAIN_SUFFIX[network])
+    }
+  })
+})
+
 describe('label and domainSuffix validation', () => {
   it.each([
     ['a label on mainnet', { network: 'mainnet', label: 'myapp' }, /not supported on mainnet/],
     [
       'a label with a suffix of your own',
       { network: 'canary', label: 'myapp', domainSuffix: 'example.com' },
-      /label needs the domain suffix canary\.acu\.run/,
+      /"example\.com" is not a known label zone on canary.*canary\.acu\.run, acurast\.test\.acu\.run/,
     ],
     [
       'the mainnet suffix on canary',
       { network: 'canary', domainSuffix: 'acu.run' },
-      /default suffix of mainnet/,
+      /acu\.run belongs to mainnet/,
     ],
     [
       'the canary suffix on mainnet',
       { network: 'mainnet', domainSuffix: 'Canary.acu.run.' },
-      /default suffix of canary/,
+      /canary\.acu\.run belongs to canary/,
     ],
     [
       'the canary suffix on the default network',
       { domainSuffix: 'canary.acu.run' },
-      /default suffix of canary/,
+      /canary\.acu\.run belongs to canary/,
+    ],
+    [
+      'another canary zone on mainnet',
+      { network: 'mainnet', domainSuffix: 'acurast.test.acu.run' },
+      /acurast\.test\.acu\.run belongs to canary/,
+    ],
+    [
+      'a label with a name below a zone',
+      { network: 'canary', label: 'myapp', domainSuffix: 'sub.acurast.test.acu.run' },
+      /not a known label zone/,
     ],
     ['a malformed label', { network: 'canary', label: 'a b c' }, /Invalid label/],
     ['a null label', { network: 'canary', label: null }, /Invalid label: it must be a string/],

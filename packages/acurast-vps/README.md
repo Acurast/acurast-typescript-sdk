@@ -82,7 +82,8 @@ On canary, the VPS can be served at a readable name such as
 
 1. Claim the label `myapp` on chain in the zone `canary.acu.run` with the
    deploying account.
-2. Pass `network: 'canary'` and `label: 'myapp'`. `buildVpsJob` checks the label rules (3–63 chars of
+2. Pass `network: 'canary'` and `label: 'myapp'`. For a label claimed in another
+   zone, also pass that zone as `domainSuffix`. `buildVpsJob` checks the label rules (3–63 chars of
    `a-z`, `0-9` and `-`, no leading or trailing `-`, no `xn--` prefix, not
    exactly 16 hex chars) with `normalizeLabel()` and returns `plan.domain`.
 
@@ -97,9 +98,10 @@ Encrypt normally issues at most 5 certificates for the same name in 7 days, so
 redeploying one label more often than that can leave the VPS unreachable. Names
 based on the clientId are new each time and not affected.
 
-Picked names are not supported on mainnet yet (`VPS_LABEL_NETWORKS`):
-`buildVpsJob` throws if `label` is set there, or together with a `domainSuffix`
-other than `canary.acu.run`.
+`VPS_LABEL_ZONES` lists the zones a label can be used in, per network. Canary
+has `canary.acu.run` (the default) and `acurast.test.acu.run`. Mainnet has none
+yet. `buildVpsJob` throws if `label` is set on mainnet, or together with a
+`domainSuffix` that is not in the list.
 
 `domainSuffix` overrides the default suffix (`VPS_DOMAIN_SUFFIX`: mainnet
 `acu.run`, canary `canary.acu.run`). A suffix of your own needs the DNS

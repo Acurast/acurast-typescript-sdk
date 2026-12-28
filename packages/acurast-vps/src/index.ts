@@ -5,7 +5,7 @@ export { probeVpsReady } from './probe.js'
 export { validateVpsRequest } from './validate.js'
 export {
   VPS_DOMAIN_SUFFIX,
-  VPS_LABEL_NETWORKS,
+  VPS_LABEL_ZONES,
   normalizeLabel,
   normalizeDomainSuffix,
 } from './domain.js'

@@ -39,12 +39,13 @@ export interface VpsRequest {
   /** Target network (default: 'mainnet') */
   network?: 'mainnet' | 'canary'
   /**
-   * Name claimed on chain in the zone `canary.acu.run` (e.g. `myapp`). The VPS is
-   * then served at `<label>.canary.acu.run` instead of `<clientId>.canary.acu.run`.
+   * Name claimed on chain (e.g. `myapp`) in the zone given by `domainSuffix`, by
+   * default `canary.acu.run`. The VPS is then served at `<label>.<suffix>`
+   * instead of `<clientId>.<suffix>`.
    * The deploying account must own the name, or the relay refuses the tunnel.
    * Checked against the registry's label rules and lowercased. Canary only for
-   * now (`VPS_LABEL_NETWORKS`): `buildVpsJob` throws if it is set on mainnet, or
-   * together with a `domainSuffix` other than the default one.
+   * now: `buildVpsJob` throws if it is set on mainnet, or together with a
+   * `domainSuffix` that is not in `VPS_LABEL_ZONES` for the network.
    *
    * Every deployment orders a new Let's Encrypt certificate for the same name.
    * Let's Encrypt normally issues at most 5 per name in 7 days, so redeploying
@@ -55,7 +56,7 @@ export interface VpsRequest {
    * Tunnel domain suffix (default: `acu.run` on mainnet,
    * `canary.acu.run` on canary). A suffix of your own needs the DNS records
    * described in the tunnel docs (wildcard to the relays + `_acu` TXT record).
-   * The default suffix of the other network is rejected.
+   * The default suffix and the label zones of the other network are rejected.
    */
   domainSuffix?: string
   /** Override tunnel script IPFS CID (mainly for testing); must be `ipfs://Qm...` */

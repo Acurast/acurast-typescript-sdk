@@ -10,16 +10,17 @@ All notable changes to `@acurast/vps` are documented here. This project follows
 - `VpsRequest.label`: serve the VPS at a name claimed on chain,
   `<label>.<suffix>`, instead of `<clientId>.<suffix>`. Checked against the
   registry's label rules and lowercased (`normalizeLabel()`, exported), then
-  passed to the bundle as `TUNNEL_LABEL`. Canary only for now
-  (`VPS_LABEL_NETWORKS`): on mainnet `buildVpsJob` throws, since `acu.run` is
-  not a zone of the name registry. Mainnet defaults (`acu.run`, one relay) are
-  unchanged. A label sets `minProcessorVersions.android` to build 146
+  passed to the bundle as `TUNNEL_LABEL`. Canary only for now: on
+  mainnet `buildVpsJob` throws, since `acu.run` is not a zone of the name
+  registry. Mainnet defaults (`acu.run`, one relay) are unchanged. A label sets `minProcessorVersions.android` to build 146
   (1.30.0-rc2), the first version that serves labels, and cannot be combined
-  with a `domainSuffix` other than the default one.
+  with a `domainSuffix` that is not a known label zone.
+- `VPS_LABEL_ZONES`: the zones a label can be used in, per network. Canary has
+  `canary.acu.run` (the default) and `acurast.test.acu.run`; mainnet has none.
 - `VpsRequest.domainSuffix`: override the network's default suffix. Trimmed,
   lowercased and stripped of a trailing dot, and rejected if it is not a valid
   hostname (`normalizeDomainSuffix()`, exported) or if it is the default suffix
-  of the other network.
+  or a label zone of the other network.
 - `VpsDeploymentPlan.domain`: the full domain the VPS is served at, and
   `VpsDeploymentPlan.domainSuffix`: its suffix, to pass to `probeVpsReady`.
 - `VPS_DOMAIN_SUFFIX`: default suffix per network.

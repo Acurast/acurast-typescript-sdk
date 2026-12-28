@@ -8,15 +8,21 @@ export const VPS_DOMAIN_SUFFIX = {
   canary: 'canary.acu.run',
 } as const
 
-/**
- * Networks where a picked name (`label`) can be used. On canary, `canary.acu.run`
- * is a zone of the on-chain name registry. Mainnet is not supported yet: its
- * default suffix `acu.run` is not a registry zone, so a label would be refused
- * by the relay.
- */
-export const VPS_LABEL_NETWORKS: readonly VpsNetwork[] = ['canary']
-
 export type VpsNetwork = keyof typeof VPS_DOMAIN_SUFFIX
+
+/**
+ * Zones of the on-chain name registry where a picked name (`label`) can be
+ * used, per network. An empty list means the network does not support labels:
+ * the default suffix of mainnet, `acu.run`, is not a registry zone, so the relay
+ * would refuse a label there.
+ *
+ * Only zones whose DNS points at the relays the tunnel bundle connects to
+ * belong here; being registered on chain is not enough.
+ */
+export const VPS_LABEL_ZONES: Readonly<Record<VpsNetwork, readonly string[]>> = {
+  mainnet: [],
+  canary: ['canary.acu.run', 'acurast.test.acu.run'],
+}
 
 const LABEL_CHARS = /^[a-z0-9-]+$/
 const CLIENT_ID = /^[0-9a-f]{16}$/
@@ -91,8 +97,9 @@ export interface VpsDomainParts {
  * one of the network.
  *
  * @throws if the label or the suffix is malformed, or if the tunnel could not
- * be reached: a label outside the registry zone of the network, or the default
- * suffix of another network, whose DNS points at relays the job does not use
+ * be reached: a label outside the label zones of the network
+ * ({@link VPS_LABEL_ZONES}), or a suffix that belongs to another network, whose
+ * DNS points at relays the job does not use
  */
 export function resolveVpsDomain(request: {
   network?: VpsNetwork
@@ -100,31 +107,35 @@ export function resolveVpsDomain(request: {
   domainSuffix?: string
 }): VpsDomainParts {
   const network = request.network ?? 'mainnet'
-  const defaultSuffix = VPS_DOMAIN_SUFFIX[network]
+  const zones = VPS_LABEL_ZONES[network]
 
   const label = request.label === undefined ? undefined : normalizeLabel(request.label)
   const isUnset =
     request.domainSuffix == null ||
     (typeof request.domainSuffix === 'string' && request.domainSuffix.trim() === '')
   const domainSuffix = isUnset
-    ? defaultSuffix
+    ? VPS_DOMAIN_SUFFIX[network]
     : normalizeDomainSuffix(request.domainSuffix as string)
 
-  if (label !== undefined && !VPS_LABEL_NETWORKS.includes(network)) {
+  if (label !== undefined && zones.length === 0) {
     throw new Error(
       `Picked names (label) are not supported on ${network} yet: the relay would refuse the tunnel. Deploy without a label.`,
     )
   }
   for (const other of Object.keys(VPS_DOMAIN_SUFFIX) as VpsNetwork[]) {
-    if (other !== network && domainSuffix === VPS_DOMAIN_SUFFIX[other]) {
+    if (other === network) continue
+    if (
+      domainSuffix === VPS_DOMAIN_SUFFIX[other] ||
+      VPS_LABEL_ZONES[other].includes(domainSuffix)
+    ) {
       throw new Error(
-        `Invalid domain suffix: it is the default suffix of ${other}, whose relays a ${network} deployment does not connect to.`,
+        `Invalid domain suffix: ${domainSuffix} belongs to ${other}, whose relays a ${network} deployment does not connect to.`,
       )
     }
   }
-  if (label !== undefined && domainSuffix !== defaultSuffix) {
+  if (label !== undefined && !zones.includes(domainSuffix)) {
     throw new Error(
-      `A label needs the domain suffix ${defaultSuffix}: a suffix of your own is not a zone of the name registry, so the relay would refuse the tunnel.`,
+      `Invalid domain suffix for a label: "${domainSuffix}" is not a known label zone on ${network}, so the relay would refuse the tunnel. Use one of: ${zones.join(', ')}.`,
     )
   }
   return { network, label, domainSuffix }
