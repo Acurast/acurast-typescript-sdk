@@ -23,6 +23,7 @@ All notable changes to `@acurast/vps` are documented here. This project follows
   your own needs (wildcard + `_acu` TXT for the deploying account) before
   deploying. Both normalize the suffix first, so `Example.COM.` and
   `example.com` expect the same TXT value.
+- `validateVpsRequest(request)` runs the same checks without building a job.
 
 ### Changed
 
@@ -30,6 +31,22 @@ All notable changes to `@acurast/vps` are documented here. This project follows
   (`DOMAIN_SUFFIX_<NETWORK>`), so `plan.domain` matches what the bundle serves.
 - Re-pinned the tunnel bundle: `TUNNEL_SCRIPT_IPFS` is now
   `ipfs://Qma63vnDMqrdU5hHxxhGHtqr19vNQaphoHqZNQRjoSZnjJ` (sends `label` from `TUNNEL_LABEL`).
+- **Behaviour change:** `probeVpsReady` only connects to
+  `<16 hex>.acu.run` and `<16 hex>.canary.acu.run` on port 443. Any other
+  domain, or a `port` option other than 443, returns `{ ready: false, error }`
+  without opening a connection, so a service that forwards a client-supplied
+  domain to it cannot be used as a port scanner. For a VPS on another suffix or
+  with a picked name, pass the suffix it was deployed with as the new
+  `domainSuffix` option. `ProbeOptions.port` is deprecated.
+- **Behaviour change:** `buildVpsJob` validates its request at runtime and
+  throws before generating a key: `sshKey` must be a single-line OpenSSH
+  public key (`ssh-ed25519`, `ssh-rsa`, `ecdsa-sha2-nistp256/384/521` or the
+  `sk-` variants, with a blob that encodes the same type; surrounding
+  whitespace is trimmed, spaces and tabs between the parts become one space,
+  `authorized_keys` options and extra lines are rejected), `httpPort` an integer in 1024-65535, `callbackUrl` an `https://`
+  URL without credentials, `scriptCid` `ipfs://` plus a CIDv0, `network`
+  `mainnet` or `canary`, and `image` a known preset. Error messages do not
+  echo the rejected values.
 
 ## [0.2.1-beta.0]
 
