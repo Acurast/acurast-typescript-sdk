@@ -25,6 +25,7 @@ import sys
 import time
 import traceback
 from urllib import request as urlrequest
+from urllib.parse import urlparse
 
 # Network-specific relay endpoints and default domain suffixes.
 NETWORKS = {
@@ -52,6 +53,9 @@ if NETWORK not in NETWORKS:
 TUNNEL_RELAYS = NETWORKS[NETWORK]["relays"]
 _DOMAIN_ENV = f"DOMAIN_SUFFIX_{NETWORK.upper()}"
 DOMAIN_SUFFIX = os.environ.get(_DOMAIN_ENV) or NETWORKS[NETWORK]["domainSuffix"]
+# Name claimed on chain in the zone DOMAIN_SUFFIX: the tunnel then announces
+# <label>.<suffix> instead of <clientId>.<suffix>. Validated by the deploy agent.
+TUNNEL_LABEL = os.environ.get("TUNNEL_LABEL") or None
 
 SSH_PORT = 2222
 SSLH_PORT = 2000
@@ -60,6 +64,8 @@ HTTP_PORT = os.environ.get("HTTP_PORT")
 # SSH+HTTP behind the same subdomain. Otherwise, target dropbear directly.
 LOCAL_ADDR = f"127.0.0.1:{SSLH_PORT if HTTP_PORT else SSH_PORT}"
 STATUS_POLL_INTERVAL_SEC = 30
+READY_POLL_INTERVAL_SEC = 2
+READY_TIMEOUT_SEC = 300
 STAGING_CERTIFICATE = False
 
 CALLBACK_URL = os.environ.get("CALLBACK_URL")
@@ -181,6 +187,54 @@ def tunnel_start_with_retry(spec):
             delay *= 2
 
 
+STATUS_RUNNING = 1
+STATUS_STOPPED = 2
+STATUS_FAILED = 3
+STATUS_NAMES = {
+    0: "Starting",
+    STATUS_RUNNING: "Running",
+    STATUS_STOPPED: "Stopped",
+    STATUS_FAILED: "Failed",
+    -1: "None",
+}
+
+
+def tunnel_status():
+    res = rpc_call("tunnel_status", [])
+    return res.get("status", -1) if isinstance(res, dict) else -1
+
+
+def wait_until_running(domain):
+    """Block until a relay has accepted the tunnel.
+
+    tunnel_start returns before any relay has answered, and the processor keeps
+    retrying when they refuse, so a refused tunnel only shows as a status that
+    stays at Starting. Report that once and keep waiting: it can still recover,
+    e.g. when the label is claimed after the deployment.
+    """
+    deadline = time.monotonic() + READY_TIMEOUT_SEC
+    reported = False
+    while True:
+        try:
+            status = tunnel_status()
+        except Exception as e:
+            print(f"status poll failed: {e}", file=sys.stderr)
+            status = None
+        if status == STATUS_RUNNING:
+            return
+        if status in (STATUS_STOPPED, STATUS_FAILED):
+            raise RuntimeError(f"tunnel {STATUS_NAMES[status].lower()} before it was up")
+        if not reported and time.monotonic() >= deadline:
+            reported = True
+            hint = (
+                "check that the deploying account owns the label"
+                if TUNNEL_LABEL
+                else "the relays may be unreachable or refuse the domain suffix"
+            )
+            report_error(f"tunnel for {domain} is not up after {READY_TIMEOUT_SEC}s: {hint}; still trying")
+        time.sleep(READY_POLL_INTERVAL_SEC)
+
+
 def main():
     spec = {
         "serverAddrs": TUNNEL_RELAYS,
@@ -189,21 +243,15 @@ def main():
         "primaryKey": {"algorithm": "Secp256r1", "bytes": TUNNEL_KEY_B64},
         "acmeStaging": STAGING_CERTIFICATE,
     }
+    if TUNNEL_LABEL:
+        spec["label"] = TUNNEL_LABEL
 
     mode = f"sslh (ssh+http:{HTTP_PORT})" if HTTP_PORT else "ssh-only"
     report_log(f"Requesting reverse tunnel ({mode} -> {LOCAL_ADDR})")
     info = tunnel_start_with_retry(spec)
     ssh_url = info.get("url")
     client_id = info.get("clientId")
-    report_log(f"Tunnel started: url={ssh_url} clientId={client_id}")
-
-    connect_cmd = (
-        f"ssh -o ProxyCommand='openssl s_client -quiet "
-        f"-servername {client_id}.{DOMAIN_SUFFIX} "
-        f"-connect {client_id}.{DOMAIN_SUFFIX}:443' root@{client_id}"
-    )
-    report_started(ssh_url, ssh_url, SSH_PORT, connect_cmd)
-    print(f"Connect via SSH-over-TLS:\n  {connect_cmd}")
+    report_log(f"Tunnel opened: url={ssh_url} clientId={client_id}")
 
     stop_called = {"value": False}
 
@@ -221,13 +269,28 @@ def main():
     signal.signal(signal.SIGTERM, shutdown)
     signal.signal(signal.SIGINT, shutdown)
 
-    status_names = {0: "Starting", 1: "Running", 2: "Stopped", 3: "Failed", -1: "None"}
+    # The processor's URL is what is really served: a version that does not know
+    # labels ignores the label and serves <clientId>.<suffix>.
+    expected = f"{TUNNEL_LABEL or client_id}.{DOMAIN_SUFFIX}".lower()
+    domain = urlparse(ssh_url or "").hostname or expected
+    if domain != expected:
+        report_error(f"tunnel serves {domain} instead of {expected}: the processor ignored the label or suffix")
+
+    wait_until_running(domain)
+
+    connect_cmd = (
+        f"ssh -o ProxyCommand='openssl s_client -quiet "
+        f"-servername {domain} "
+        f"-connect {domain}:443' root@{domain}"
+    )
+    report_started(ssh_url, ssh_url, SSH_PORT, connect_cmd)
+    print(f"Connect via SSH-over-TLS:\n  {connect_cmd}")
+
     while True:
         time.sleep(STATUS_POLL_INTERVAL_SEC)
         try:
-            res = rpc_call("tunnel_status", [])
-            s = res.get("status", -1) if isinstance(res, dict) else -1
-            print(f"tunnel status: {status_names.get(s, s)}")
+            status = tunnel_status()
+            print(f"tunnel status: {STATUS_NAMES.get(status, status)}")
         except Exception as e:
             print(f"status poll failed: {e}", file=sys.stderr)
 

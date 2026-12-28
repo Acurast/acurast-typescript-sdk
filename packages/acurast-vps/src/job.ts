@@ -7,6 +7,7 @@ import {
 } from '@acurast/sdk/types'
 import { generateTunnelKeypair, computeClientId } from './keypair.js'
 import { VPS_IMAGE_PRESETS } from './images.js'
+import { resolveVpsDomain } from './domain.js'
 import type { VpsRequest, VpsDeploymentPlan } from './types.js'
 import { validateSshKey, validateVpsRequest } from './validate.js'
 
@@ -22,7 +23,17 @@ import { validateSshKey, validateVpsRequest } from './validate.js'
  * publish. The interface in this file and the script version are then locked
  * together per `@acurast/vps` release.
  */
-export const TUNNEL_SCRIPT_IPFS = 'ipfs://QmUL7cDUZ6Pk4GWGWuxrQs9vmA7g7bKnKQBVyNNmR6pUyS'
+export const TUNNEL_SCRIPT_IPFS = 'ipfs://QmaNcRwX2EuE78jsbirmavERvNB6YWd386RhkaHay6sQir'
+
+/**
+ * Minimum Android build. 128 = 1.26.0, the first version with
+ * secondaryLocalAddr tunnel support. 146 = 1.30.0-rc2, the first one that knows
+ * the tunnel label: older versions ignore it and serve `<clientId>.<suffix>`.
+ * Raw build numbers avoid depending on the SDK's bundled version map, which
+ * lags the on-chain release cadence.
+ */
+const MIN_ANDROID_BUILD = 128
+const MIN_ANDROID_BUILD_WITH_LABEL = 146
 
 /**
  * Build a VPS deployment plan from a `vps: {}` request body:
@@ -33,14 +44,15 @@ export const TUNNEL_SCRIPT_IPFS = 'ipfs://QmUL7cDUZ6Pk4GWGWuxrQs9vmA7g7bKnKQBVyN
  * The request is validated first (see {@link validateVpsRequest}): `sshKey`
  * must be a single-line OpenSSH public key of a supported type, `httpPort` an
  * integer in 1024-65535, `callbackUrl` an `https://` URL, `scriptCid` an
- * `ipfs://Qm...` CIDv0, and `network` / `image` known values. Invalid input
+ * `ipfs://Qm...` CIDv0, `network` / `image` known values, and `label` /
+ * `domainSuffix` a name the relays of the network can serve. Invalid input
  * throws before any key is generated.
  *
  * Usage:
  *   const plan = buildVpsJob({ sshKey: '...', reward: 48_686_320_000, image: 'ubuntu' })
  *   const txHash = await registerJob(api, signer, plan.job, callback)
  *   // after WaitingForMatch, inject plan.envVars via setEnvVars
- *   return { domain: `https://${plan.clientId}.acu.run`, txHash }
+ *   return { domain: `https://${plan.domain}`, txHash }
  */
 export function buildVpsJob(options: VpsRequest): VpsDeploymentPlan {
   validateVpsRequest(options)
@@ -55,8 +67,13 @@ export function buildVpsJob(options: VpsRequest): VpsDeploymentPlan {
   const imageName = options.image ?? 'ubuntu'
   const image = VPS_IMAGE_PRESETS[imageName]
 
+  const { network, label, domainSuffix } = resolveVpsDomain(options)
+  // tunnel.py reads the suffix from DOMAIN_SUFFIX_<NETWORK>.
+  const domainSuffixEnv = `DOMAIN_SUFFIX_${network.toUpperCase()}`
+
   const tunnelKey = generateTunnelKeypair()
   const clientId = computeClientId(tunnelKey.publicKeyCompressed)
+  const domain = `${label ?? clientId}.${domainSuffix}`
 
   const config: AcurastProjectConfig = {
     projectName: 'acurast-vps',
@@ -64,7 +81,7 @@ export function buildVpsJob(options: VpsRequest): VpsDeploymentPlan {
     entrypoint: 'start.sh',
     runtime: DeploymentRuntime.Shell,
     image,
-    network: options.network ?? 'mainnet',
+    network,
     onlyAttestedDevices: true,
     // Relative (`msFromNow`) or absolute (`timestamp`) start. The 3-min default
     // lead time is enough for a processor to match and be assigned before the
@@ -85,16 +102,17 @@ export function buildVpsJob(options: VpsRequest): VpsDeploymentPlan {
     // unset VpsRequest.minProcessorReputation maps to the no-filter default).
     minProcessorReputation: options.minProcessorReputation ?? 0,
     maxCostPerExecution: options.reward,
-    // buildNumber 128 = Android 1.26.0 (first version with secondaryLocalAddr
-    // tunnel support). Passing the raw number avoids depending on the SDK's
-    // bundled version map, which lags the on-chain release cadence.
-    minProcessorVersions: { android: 128 },
+    minProcessorVersions: {
+      android: label === undefined ? MIN_ANDROID_BUILD : MIN_ANDROID_BUILD_WITH_LABEL,
+    },
     includeEnvironmentVariables: [
       'TUNNEL_KEY',
       'SSH_AUTHORIZED_KEY',
       'NETWORK',
       'CALLBACK_URL',
       'HTTP_PORT',
+      'TUNNEL_LABEL',
+      domainSuffixEnv,
     ],
     benchmarkFilters: {
       minRamTotalBytes: options.minMemory,
@@ -110,8 +128,14 @@ export function buildVpsJob(options: VpsRequest): VpsDeploymentPlan {
     { key: 'TUNNEL_KEY', value: tunnelKey.privateKeyPkcs8.toString('base64') },
     { key: 'SSH_AUTHORIZED_KEY', value: validateSshKey(options.sshKey) },
     // tunnel.py picks the relay set from NETWORK; without this it exits 1
-    { key: 'NETWORK', value: options.network ?? 'mainnet' },
+    { key: 'NETWORK', value: network },
+    // Always sent, so the bundle serves the domain returned here even if its
+    // own default suffix differs.
+    { key: domainSuffixEnv, value: domainSuffix },
   ]
+  if (label) {
+    envVars.push({ key: 'TUNNEL_LABEL', value: label })
+  }
   if (options.callbackUrl) {
     envVars.push({ key: 'CALLBACK_URL', value: options.callbackUrl })
   }
@@ -119,5 +143,5 @@ export function buildVpsJob(options: VpsRequest): VpsDeploymentPlan {
     envVars.push({ key: 'HTTP_PORT', value: String(options.httpPort) })
   }
 
-  return { config, job, tunnelKey, clientId, envVars }
+  return { config, job, tunnelKey, clientId, domain, domainSuffix, envVars }
 }

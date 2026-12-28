@@ -50,8 +50,9 @@ const plan = buildVpsJob({
   callbackUrl: '…',         // optional — bundle POSTs boot events here
 })
 
-// plan.config, plan.job, plan.envVars, plan.clientId, plan.tunnelKey
-console.log(`domain: https://${plan.clientId}.acu.run`)
+// plan.config, plan.job, plan.envVars, plan.clientId, plan.domain,
+// plan.domainSuffix, plan.tunnelKey
+console.log(`domain: https://${plan.domain}`)  // https://<clientId>.acu.run
 
 const wallet = await walletFromMnemonic(process.env.ACURAST_MNEMONIC!)
 
@@ -65,11 +66,49 @@ await deployProject(plan.config, plan.job, {
 
 // Poll for the tunnel to come up (~2-4 min after processor ack).
 while (true) {
-  const { ready, banner } = await probeVpsReady(`${plan.clientId}.acu.run`)
+  const { ready, banner } = await probeVpsReady(plan.domain, {
+    domainSuffix: plan.domainSuffix,
+  })
   if (ready) { console.log('up:', banner); break }
   await new Promise((r) => setTimeout(r, 30_000))
 }
 ```
+
+## Picked names
+
+By default the VPS is served at `<clientId>.<suffix>`, a random-looking name.
+On canary, the VPS can be served at a readable name such as
+`myapp.canary.acu.run`:
+
+1. Claim the label `myapp` on chain in the zone `canary.acu.run` with the
+   deploying account.
+2. Pass `network: 'canary'` and `label: 'myapp'`. For a label claimed in another
+   zone, also pass that zone as `domainSuffix`. `buildVpsJob` checks the label rules (3–63 chars of
+   `a-z`, `0-9` and `-`, no leading or trailing `-`, no `xn--` prefix, not
+   exactly 16 hex chars) with `normalizeLabel()` and returns `plan.domain`.
+
+The relay refuses the tunnel if the deploying account does not own the label.
+The bundle then sends an `error` event to `callbackUrl` after 5 minutes.
+
+A label needs a processor on Android build 146 (1.30.0-rc2) or newer;
+`buildVpsJob` sets that minimum when `label` is set.
+
+Every deployment orders a new Let's Encrypt certificate for its name. Let's
+Encrypt normally issues at most 5 certificates for the same name in 7 days, so
+redeploying one label more often than that can leave the VPS unreachable. Names
+based on the clientId are new each time and not affected.
+
+`VPS_LABEL_ZONES` lists the zones a label can be used in, per network. Canary
+has `canary.acu.run` (the default) and `acurast.test.acu.run`. Mainnet has none
+yet. `buildVpsJob` throws if `label` is set on mainnet, or together with a
+`domainSuffix` that is not in the list.
+
+`domainSuffix` overrides the default suffix (`VPS_DOMAIN_SUFFIX`: mainnet
+`acu.run`, canary `canary.acu.run`). A suffix of your own needs the DNS
+records described in the Acurast tunnel docs. `checkSuffixDns(suffix, accountId)`
+checks them before you deploy (wildcard resolves, `_acu.<suffix>` TXT matches
+the deploying account or opens the suffix to every account) and `suffixTxtValue(accountId, suffix)` gives the TXT
+value to publish.
 
 ## Tunnel bundle contract
 
@@ -91,8 +130,9 @@ See [`tunnel/README.md`](./tunnel/README.md) for the bundle-side details.
 1. Edit the bundle in `tunnel/`.
 2. Bump `package.json` version.
 3. Run `npm run pin-tunnel` — tars `tunnel/` with a synthesized `manifest.json`
-   (matching `@acurast/sdk`'s `createManifest` shape), uploads to Pinata via
-   `ACURAST_IPFS_URL` + `ACURAST_IPFS_API_KEY`, and patches
+   (matching `@acurast/sdk`'s `createManifest` shape), uploads it through the
+   Acurast IPFS proxy (or the service set by `ACURAST_IPFS_URL` +
+   `ACURAST_IPFS_API_KEY` in the repo root `.env`), and patches
    `TUNNEL_SCRIPT_IPFS` in `src/job.ts`.
 4. Commit + `npm publish` (or `lerna publish` at the monorepo root).
 

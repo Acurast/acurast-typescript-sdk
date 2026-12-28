@@ -1,3 +1,4 @@
+import { resolveVpsDomain } from './domain.js'
 import { VPS_IMAGE_PRESETS } from './images.js'
 import type { VpsRequest } from './types.js'
 
@@ -135,6 +136,7 @@ export const validateVpsRequest = (request: VpsRequest): void => {
   ) {
     throw invalid('network', 'must be "mainnet" or "canary"')
   }
+  resolveVpsDomain(request)
   if (
     request.image !== undefined &&
     !Object.prototype.hasOwnProperty.call(VPS_IMAGE_PRESETS, request.image)
