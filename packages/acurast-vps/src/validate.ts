@@ -21,8 +21,11 @@ const SSH_KEY_TYPES = new Set([
 
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/
 
-/** Printable ASCII and spaces only, for the optional key comment. */
-const KEY_COMMENT = /^[\x20-\x7e]*$/
+/** Control characters other than tab, and Unicode line separators. */
+const LINE_BREAKING = /[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029]/
+
+/** `<type> <blob> [comment]`, separated by spaces or tabs. */
+const SSH_KEY_LINE = /^([^ \t]+)[ \t]+([^ \t]+)(?:[ \t]+(.+))?$/
 
 /** CIDv0 (`Qm` + 44 base58btc characters) behind an `ipfs://` prefix. */
 const IPFS_CID_V0_URI = /^ipfs:\/\/Qm[1-9A-HJ-NP-Za-km-z]{44}$/
@@ -38,25 +41,26 @@ const invalid = (field: string, expectation: string): Error =>
  * `<type> <base64 blob> [comment]`, where `type` is a key type dropbear
  * supports and the blob encodes that same type. Surrounding whitespace is
  * removed; anything that would add another `authorized_keys` line or an
- * options prefix (`command=...`) is rejected. Returns the trimmed key.
+ * options prefix (`command=...`) is rejected. The comment may contain any
+ * other character. Returns the key with single spaces between its parts,
+ * because dropbear expects exactly one after the type.
  */
 export const validateSshKey = (sshKey: unknown): string => {
   const expectation = 'must be a single-line OpenSSH public key ("<type> <base64> [comment]")'
   if (typeof sshKey !== 'string') throw invalid('sshKey', expectation)
 
   const key = sshKey.trim()
-  if (key === '' || /[\x00-\x1f\x7f]/.test(key)) throw invalid('sshKey', expectation)
+  const parts = LINE_BREAKING.test(key) ? null : SSH_KEY_LINE.exec(key)
+  if (parts === null) throw invalid('sshKey', expectation)
 
-  const [type, blob, ...comment] = key.split(' ')
+  const [, type, blob, comment] = parts
   if (!SSH_KEY_TYPES.has(type)) {
     throw invalid(
       'sshKey',
       `must start with a supported key type (${[...SSH_KEY_TYPES].join(', ')})`,
     )
   }
-  if (blob === undefined || !BASE64.test(blob) || !KEY_COMMENT.test(comment.join(' '))) {
-    throw invalid('sshKey', expectation)
-  }
+  if (!BASE64.test(blob)) throw invalid('sshKey', expectation)
 
   // The blob starts with the key type as an SSH string (uint32 length + bytes).
   const decoded = Buffer.from(blob, 'base64')
@@ -69,7 +73,7 @@ export const validateSshKey = (sshKey: unknown): string => {
     throw invalid('sshKey', 'has a key blob that does not match its key type')
   }
 
-  return key
+  return comment === undefined ? `${type} ${blob}` : `${type} ${blob} ${comment}`
 }
 
 /** Integer port in 1024-65535 (the proot sandbox cannot bind lower ports). */

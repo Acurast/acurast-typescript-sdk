@@ -29,7 +29,9 @@ npm install @acurast/vps
    `<domain>:443` so callers can poll for tunnel readiness without hardcoding
    a retry loop. Only `<clientId>.acu.run` and `<clientId>.canary.acu.run` on
    port 443 are probed; any other domain or port returns `{ ready: false }`
-   without connecting.
+   without connecting. For a custom suffix or a picked name, pass the suffix
+   you deployed with: `probeVpsReady(domain, { domainSuffix })`. Never take it
+   from the client that asks for the probe.
 5. **Pinned tunnel bundle** (`tunnel/`) — `start.sh`, `tunnel.py`,
    `callback.sh`, `getifaddrs_override.c`. Installed on the processor from
    IPFS. This directory is included in the npm package so the CID and the

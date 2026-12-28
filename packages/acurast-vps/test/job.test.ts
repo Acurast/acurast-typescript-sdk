@@ -67,14 +67,26 @@ describe('buildVpsJob input validation', () => {
         'a truncated blob',
         `ssh-ed25519 ${Buffer.from('\0\0\0\x0bssh-ed25519').toString('base64')}`,
       ],
-      ['a non-ASCII comment', `${SSH_KEY} café`],
-      ['a tab', `ssh-ed25519\t${blob}`],
+      ['a line separator in the comment', `${SSH_KEY}\u2028ssh-ed25519 ${blob}`],
       ['an empty string', ''],
       ['a non-string', 42],
     ])('rejects %s', (_, sshKey) => {
       expect(() => buildVpsJob(request({ sshKey: sshKey as string }))).toThrow(
         /Invalid VPS request: sshKey/,
       )
+    })
+
+    // dropbear expects exactly one space after the key type.
+    it.each([
+      [
+        'a non-ASCII comment',
+        `ssh-ed25519 ${blob} andré@laptop`,
+        `ssh-ed25519 ${blob} andré@laptop`,
+      ],
+      ['tabs', `ssh-ed25519\t${blob}\tme@host`, `ssh-ed25519 ${blob} me@host`],
+      ['several spaces', `ssh-ed25519  ${blob}   my  key`, `ssh-ed25519 ${blob} my  key`],
+    ])('accepts a key with %s', (_, sshKey, expected) => {
+      expect(env(buildVpsJob(request({ sshKey })), 'SSH_AUTHORIZED_KEY')).toBe(expected)
     })
 
     it('does not echo the key in the error', () => {

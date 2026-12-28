@@ -26,6 +26,15 @@ export interface ProbeOptions {
   port?: number
   /** Overall probe deadline. Defaults to 10 000 ms. */
   timeoutMs?: number
+  /**
+   * Domain suffix the VPS was deployed with, e.g. `vps.example.com`, or
+   * `canary.acu.run` for a picked name. Any single label under it is probed,
+   * instead of only clientIds under the default suffixes.
+   *
+   * Take it from your own configuration or deployment plan, never from the
+   * client that asks for the probe: it decides which hosts are connected to.
+   */
+  domainSuffix?: string
 }
 
 /** The only port the Acurast tunnel relay serves VPS domains on. */
@@ -38,9 +47,36 @@ const TUNNEL_PORT = 443
  */
 const VPS_DOMAIN = /^[0-9a-f]{16}\.(?:canary\.)?acu\.run$/
 
-/** True when `domain` is a VPS tunnel domain that {@link probeVpsReady} may connect to. */
-export const isVpsDomain = (domain: string): boolean =>
-  typeof domain === 'string' && VPS_DOMAIN.test(domain)
+/** One DNS label: a tunnel clientId or a picked name. */
+const DNS_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
+
+/** Whether `suffix` is a hostname of at least two labels that is not an IP address. */
+const isDomainSuffix = (suffix: string): boolean => {
+  const labels = suffix.split('.')
+  return (
+    suffix.length <= 253 &&
+    labels.length >= 2 &&
+    labels.every((label) => DNS_LABEL.test(label)) &&
+    /[a-z]/.test(labels[labels.length - 1])
+  )
+}
+
+/**
+ * True when `domain` is a VPS tunnel domain that {@link probeVpsReady} may
+ * connect to: a clientId under the default `acu.run` suffixes or, if
+ * `domainSuffix` is given, exactly one label under that suffix.
+ */
+export const isVpsDomain = (domain: string, domainSuffix?: string): boolean => {
+  if (typeof domain !== 'string') return false
+  if (domainSuffix === undefined) return VPS_DOMAIN.test(domain)
+
+  const suffix = domainSuffix.trim().toLowerCase().replace(/\.$/, '')
+  return (
+    isDomainSuffix(suffix) &&
+    domain.endsWith(`.${suffix}`) &&
+    DNS_LABEL.test(domain.slice(0, -(suffix.length + 1)))
+  )
+}
 
 /**
  * Poll a VPS tunnel to check whether the processor has finished booting and
@@ -51,7 +87,8 @@ export const isVpsDomain = (domain: string): boolean =>
  * 3. Match the `SSH-` protocol banner.
  *
  * Only `<16 hex>.acu.run` and `<16 hex>.canary.acu.run` on port 443 are
- * probed. Any other domain or port returns `{ ready: false, error }` without
+ * probed, or `<label>.<domainSuffix>` if `options.domainSuffix` is set. Any
+ * other domain or port returns `{ ready: false, error }` without
  * opening a connection, so an endpoint that forwards a client-supplied domain
  * cannot be used to scan other hosts or ports.
  *
@@ -67,10 +104,13 @@ export const probeVpsReady = (
   const port = options.port ?? TUNNEL_PORT
   const timeoutMs = options.timeoutMs ?? 10_000
 
-  if (!isVpsDomain(domain)) {
+  if (!isVpsDomain(domain, options.domainSuffix)) {
     return Promise.resolve({
       ready: false,
-      error: 'invalid domain: expected <16 hex>.acu.run or <16 hex>.canary.acu.run',
+      error:
+        options.domainSuffix === undefined
+          ? 'invalid domain: expected <16 hex>.acu.run or <16 hex>.canary.acu.run'
+          : 'invalid domain: expected a single label under domainSuffix',
     })
   }
   if (port !== TUNNEL_PORT) {
